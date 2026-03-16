@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tubelight — Adaptive Quiz Engine</title>
+    <meta name="description" content="AI-powered adaptive educational quiz system with hint scaffolding">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- ── Sidebar ────────────────────────────────────────────────── -->
+        <aside class="sidebar">
+            <div class="nav-brand">
+                <div class="brand-icon">💡</div>
+                <span class="brand-text">Tubelight</span>
+            </div>
+            <nav class="sidebar-nav">
+                <button class="sidebar-btn" data-view="dashboard" id="nav-dashboard">
+                    <span class="icon">🏠</span> Home / Dashboard
+                </button>
+                <button class="sidebar-btn" data-view="study" id="nav-study">
+                    <span class="icon">📚</span> Study Center
+                </button>
+                <button class="sidebar-btn" data-view="quiz" id="nav-quiz">
+                    <span class="icon">🎯</span> Quiz Hub
+                </button>
+                <button class="sidebar-btn" data-view="history" id="nav-history">
+                    <span class="icon">📊</span> History
+                </button>
+            </nav>
+        </aside>
+
+        <!-- ── Main Content Area ──────────────────────────────────────── -->
+        <main class="main-content">
+            <!-- Animated background particles (scoped to main content) -->
+            <div class="bg-particles" id="particles"></div>
+
+            <div class="views-container">
+
+                <!-- VIEW: Dashboard (Home) -->
+                <section class="view-panel" id="view-dashboard">
+                    <div class="glass-card">
+                        <div class="card-header">
+                            <h1>Welcome to Tubelight 💡</h1>
+                            <p class="subtitle">Your AI-powered adaptive learning companion.</p>
+                        </div>
+                        
+                        <!-- Login / Welcome UI -->
+                        <div id="student-login-ui">
+                            <div class="student-entry">
+                                <h2>Who's taking the quiz?</h2>
+                                <div class="form-group" id="student-name-group">
+                                    <input type="text" id="student-name" placeholder="Enter your name" required>
+                                </div>
+                                <button class="btn-primary" id="btn-start-session">Login / Start</button>
+                            </div>
+                        </div>
+
+                        <div id="welcome-back-ui" style="display: none;">
+                            <!-- JS injects welcome content and charts here -->
+                        </div>
+                    </div>
+                </section>
+
+                <!-- VIEW: Study Center (Upload & Generate) -->
+                <section class="view-panel" id="view-study">
+                    <div class="glass-card upload-card mb-4">
+                        <div class="card-header">
+                            <h1>Study Center</h1>
+                            <p class="subtitle">Upload your course material to generate adaptive quizzes.</p>
+                        </div>
+                        <form id="upload-form" class="upload-form">
+                            <div class="drop-zone" id="drop-zone">
+                                <div class="drop-icon">📄</div>
+                                <p class="drop-text">Drag & Drop your PDF here</p>
+                                <p class="drop-sub">or click to browse</p>
+                                <input type="file" id="file-input" accept=".pdf" hidden>
+                                <div class="file-preview" id="file-preview" style="display:none;">
+                                    <span class="file-name" id="file-name"></span>
+                                    <button type="button" class="btn-remove" id="btn-remove">✕</button>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="subject">Subject</label>
+                                    <input type="text" id="subject" placeholder="e.g. History" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="grade">Grade Level</label>
+                                    <input type="text" id="grade" placeholder="e.g. 10" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="topic">Topic</label>
+                                    <input type="text" id="topic" placeholder="e.g. World War II" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn-primary" id="btn-upload">
+                                <span class="btn-text">Upload & Process</span>
+                                <span class="btn-loader" style="display:none;"></span>
+                            </button>
+                        </form>
+                        <div class="upload-result" id="upload-result" style="display:none;"></div>
+                    </div>
+
+                    <div class="glass-card" id="generate-section" style="display:none;">
+                        <div class="card-header">
+                            <h2>Generate Questions</h2>
+                            <p class="subtitle">AI is ready to create MCQ, True/False, and Fill-in-the-blank questions.</p>
+                        </div>
+                        <div class="source-info" id="source-info"></div>
+                        <button class="btn-primary btn-generate" id="btn-generate">
+                            <span class="btn-text">🤖 Generate with AI</span>
+                            <span class="btn-loader" style="display:none;"></span>
+                        </button>
+                        <div class="questions-preview" id="questions-preview"></div>
+                        <div class="gen-actions" id="gen-actions" style="display:none;">
+                            <button class="btn-primary" id="btn-start-quiz">Go to Quiz Hub →</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- VIEW: Quiz Hub -->
+                <section class="view-panel" id="view-quiz">
+                    <div class="glass-card quiz-card">
+                        
+                        <div id="quiz-pre-start" class="text-center" style="padding: 40px 0;">
+                            <h2>You are ready for a Quiz!</h2>
+                            <p style="color: var(--text-secondary); margin-bottom: 24px;">We'll fetch unique questions tailored to your current mastery level.</p>
+                            <button class="btn-primary" id="btn-fetch-quiz" style="max-width: 250px; margin: 0 auto;">Start Quiz Now</button>
+                        </div>
+
+                        <div id="question-area" style="display:none;">
+                            <div class="quiz-header">
+                                <div class="quiz-meta">
+                                    <div class="mastery-ring" id="mastery-ring">
+                                        <svg viewBox="0 0 100 100" class="ring-svg">
+                                            <circle cx="50" cy="50" r="42" class="ring-bg"/>
+                                            <circle cx="50" cy="50" r="42" class="ring-fill" id="ring-fill"/>
+                                        </svg>
+                                        <div class="ring-label" id="ring-label">Medium</div>
+                                    </div>
+                                    <div class="quiz-stats">
+                                        <div class="stat" id="stat-correct">
+                                            <span class="stat-val">0</span>
+                                            <span class="stat-label">Correct</span>
+                                        </div>
+                                        <div class="stat" id="stat-wrong">
+                                            <span class="stat-val">0</span>
+                                            <span class="stat-label">Wrong</span>
+                                        </div>
+                                        <div class="stat" id="stat-hints">
+                                            <span class="stat-val">0</span>
+                                            <span class="stat-label">Hints</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="quiz-progress">
+                                    <div class="progress-bar">
+                                        <div class="progress-fill" id="progress-fill"></div>
+                                    </div>
+                                    <span class="progress-text" id="progress-text">0 / 0</span>
+                                </div>
+                            </div>
+
+                            <div class="question-card" id="question-card">
+                                <div class="q-type-badge" id="q-type-badge">MCQ</div>
+                                <div class="q-difficulty" id="q-difficulty">
+                                    <span class="diff-dot"></span>
+                                    <span class="diff-text">medium</span>
+                                </div>
+                                <h2 class="q-text" id="q-text"></h2>
+
+                                <div class="options-grid" id="options-grid"></div>
+
+                                <!-- Fill-in-the-blank input -->
+                                <div class="fill-blank-input" id="fill-input-area" style="display:none;">
+                                    <input type="text" id="fill-answer" placeholder="Type your answer...">
+                                </div>
+
+                                <!-- Hint section -->
+                                <div class="hint-section">
+                                    <button class="btn-hint" id="btn-hint">
+                                        <span class="hint-icon">💡</span>
+                                        Need a hint?
+                                    </button>
+                                    <div class="hint-content" id="hint-content" style="display:none;">
+                                        <p id="hint-text"></p>
+                                    </div>
+                                </div>
+
+                                <button class="btn-primary btn-submit-answer" id="btn-submit-answer" disabled>
+                                    Submit Answer
+                                </button>
+                            </div>
+
+                            <!-- Feedback overlay -->
+                            <div class="feedback-overlay" id="feedback-overlay" style="display:none;">
+                                <div class="feedback-card" id="feedback-card">
+                                    <div class="feedback-icon" id="feedback-icon"></div>
+                                    <h3 class="feedback-title" id="feedback-title"></h3>
+                                    <p class="feedback-answer" id="feedback-answer"></p>
+                                    <p class="feedback-explanation" id="feedback-explanation"></p>
+                                    <p class="feedback-streak" id="feedback-streak"></p>
+                                    <button class="btn-primary" id="btn-next">Next Question →</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- VIEW: History & Results -->
+                <section class="view-panel" id="view-history">
+                    <div class="glass-card results-card">
+                        <div class="card-header">
+                            <h1>Quiz Complete! 🎉</h1>
+                            <p class="subtitle" id="results-subtitle"></p>
+                        </div>
+                        <div class="results-grid">
+                            <div class="result-item result-score">
+                                <div class="result-circle" id="result-circle">
+                                    <svg viewBox="0 0 100 100">
+                                        <circle cx="50" cy="50" r="42" class="ring-bg"/>
+                                        <circle cx="50" cy="50" r="42" class="ring-fill result-ring-fill" id="result-ring-fill"/>
+                                    </svg>
+                                    <div class="result-percent" id="result-percent">0%</div>
+                                </div>
+                                <p>Score</p>
+                            </div>
+                            <div class="result-item">
+                                <div class="result-big" id="result-correct">0</div>
+                                <p>Correct</p>
+                            </div>
+                            <div class="result-item">
+                                <div class="result-big" id="result-wrong">0</div>
+                                <p>Incorrect</p>
+                            </div>
+                            <div class="result-item">
+                                <div class="result-big" id="result-hints">0</div>
+                                <p>Hints Used</p>
+                            </div>
+                        </div>
+                        <div class="final-mastery" id="final-mastery"></div>
+
+                        <!-- Analytics Dashboard -->
+                        <div class="analytics-section" id="analytics-section" style="display:none;">
+                            <h2 class="analytics-title">📊 Performance Analytics</h2>
+                            
+                            <!-- Per-difficulty breakdown -->
+                            <div class="difficulty-breakdown" id="difficulty-breakdown">
+                                <h3>Accuracy by Difficulty</h3>
+                                <div class="diff-bars" id="diff-bars"></div>
+                            </div>
+
+                            <!-- Quiz History -->
+                            <div class="quiz-history" id="quiz-history">
+                                <h3>Recent Answers</h3>
+                                <div class="history-list" id="history-list"></div>
+                            </div>
+                        </div>
+
+                        <div class="results-actions">
+                            <button class="btn-primary" id="btn-restart">Take Another Quiz</button>
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Confetti canvas (Applies over everything) -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <script src="app.js"></script>
+</body>
+</html>
