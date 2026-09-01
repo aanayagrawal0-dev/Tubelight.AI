@@ -113,10 +113,13 @@ class AnswerResult(BaseModel):
     explanation: Optional[str] = None
     new_mastery_level: str
     streak_info: str
+<<<<<<< HEAD
     # Surfaces the adaptive engine's decision explicitly so the UI can
     # call it out (e.g. a "Level Up!" banner) instead of burying it in text.
     previous_mastery_level: str
     level_direction: Optional[str] = None  # "up" | "down" | None
+=======
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
 
 class QuizResponse(BaseModel):
@@ -162,6 +165,7 @@ class AnalyticsOut(BaseModel):
     recent_answers: list[RecentAnswer]
 
 
+<<<<<<< HEAD
 # ── Quick Start (topic-only generation, no PDF required) ──────────────────────
 
 class QuickGenerateRequest(BaseModel):
@@ -184,6 +188,8 @@ class TutorExplainResponse(BaseModel):
     explanation: str
 
 
+=======
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 # ── Dashboard ───────────────────────────────────────────────────────────────
 
 class TopicMasteryOut(BaseModel):

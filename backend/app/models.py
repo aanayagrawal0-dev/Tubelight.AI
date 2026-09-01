@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 """SQLAlchemy ORM models — the full data model for Tubelight."""
+=======
+"""SQLAlchemy ORM models — the full data model for Peblo AI."""
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
 from datetime import datetime, timezone
 from sqlalchemy import (

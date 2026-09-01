@@ -29,7 +29,11 @@ def build_prompt(
 ) -> str:
     """Build the question-generation prompt with adaptive hint instruction."""
     return f"""### ROLE
+<<<<<<< HEAD
 You are an expert Educational Content Designer for Tubelight. Your task is to transform raw educational text into high-quality, structured assessment questions.
+=======
+You are an expert Educational Content Designer for Peblo AI. Your task is to transform raw educational text into high-quality, structured assessment questions.
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
 ### INPUT DATA
 - SOURCE_ID: {source_id}
@@ -96,7 +100,11 @@ async def generate_questions_for_chunk(
                 {"role": "user", "content": prompt},
             ],
             temperature=settings.llm_temperature,  # 0.2 — factual, not creative
+<<<<<<< HEAD
             max_tokens=3000,
+=======
+            max_tokens=8000,
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
         )
 
         raw_output = response.choices[0].message.content.strip()
@@ -107,6 +115,7 @@ async def generate_questions_for_chunk(
         raise RuntimeError(f"LLM generation failed: {str(e)}")
 
 
+<<<<<<< HEAD
 def build_quick_prompt(grade: str, subject: str, topic: str) -> str:
     """Build a question-generation prompt for the topic-only ("Quick Start")
     path — no source PDF/chunk exists, so the LLM draws on its own general
@@ -246,6 +255,8 @@ async def generate_tutor_explanation(
         return stored_explanation or "That wasn't quite right, but you're learning — let's try the next one."
 
 
+=======
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 def _parse_llm_response(raw: str, chunk_id: int) -> list[LLMGeneratedQuestion]:
     """
     Parse and validate the LLM's JSON response.

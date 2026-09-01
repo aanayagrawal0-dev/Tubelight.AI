@@ -21,13 +21,18 @@ Tubelight is an AI-powered educational platform that transforms uploaded course 
 **Backend:**
 - **Python / FastAPI**: High-performance async REST API.
 - **SQLAlchemy / SQLite**: Relational data persistence with strict foreign key mapping.
+<<<<<<< HEAD
 - **PyMuPDF**: Document parsing.
+=======
+- **PyPDF2**: Document parsing.
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 - **Groq API**: Lightning-fast LLM inference engine.
 
 **Frontend:**
 - **HTML5 / CSS3 / JavaScript (Vanilla)**: No heavy frameworks.
 - **Chart.js**: Client-side data visualization.
 
+<<<<<<< HEAD
 ### Accessibility ♿
 - Full keyboard navigation with visible focus states, skip-to-content link, and ARIA landmarks/labels throughout.
 - Live regions announce quiz feedback and mastery-level changes to screen readers as they happen.
@@ -56,6 +61,10 @@ python -m http.server 5500  # or any static file server
 Open `http://localhost:5500`. By default the frontend talks to the backend at `http://localhost:8000/api`; when deployed, set `window.TUBELIGHT_API_BASE` (see `frontend/index.html`) to your deployed backend's URL before `app.js` loads.
 
 > **Security note:** never commit your real `.env`. Get a Groq key at [console.groq.com](https://console.groq.com/keys). If a key is ever exposed (e.g. pushed to a public repo), revoke it immediately from the Groq console and generate a new one.
+=======
+---
+
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
 ---
 

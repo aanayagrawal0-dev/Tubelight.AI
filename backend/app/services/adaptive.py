@@ -179,7 +179,11 @@ def update_mastery_after_answer(
     question: Question,
     is_correct: bool,
     hint_used: bool,
+<<<<<<< HEAD
 ) -> tuple[StudentTopicMastery, str]:
+=======
+) -> StudentTopicMastery:
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
     """
     Update a student's mastery level after answering a question.
 
@@ -191,11 +195,14 @@ def update_mastery_after_answer(
     - correct + hint used → half streak point (streak += 0, but still counts as correct)
     - incorrect + no hint → normal streak penalty
     - incorrect + hint used → double penalty (immediate downgrade attempt)
+<<<<<<< HEAD
 
     Returns:
         tuple of (mastery, previous_level) — previous_level is the
         difficulty the student was AT before this answer was processed,
         so callers can tell whether the adaptive engine just changed it.
+=======
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
     """
     # Get topic/subject from the question's source
     from app.models import Chunk, Source
@@ -203,7 +210,10 @@ def update_mastery_after_answer(
     source = db.query(Source).filter(Source.id == chunk.source_id).first()
 
     mastery = get_or_create_mastery(db, student_id, source.topic, source.subject)
+<<<<<<< HEAD
     previous_level = mastery.current_level
+=======
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
     # Update totals
     mastery.total_attempted += 1
@@ -243,7 +253,11 @@ def update_mastery_after_answer(
                 _downgrade_difficulty(mastery)
                 mastery.incorrect_streak = 0
 
+<<<<<<< HEAD
     return mastery, previous_level
+=======
+    return mastery
+>>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
 
 def _upgrade_difficulty(mastery: StudentTopicMastery) -> None:
