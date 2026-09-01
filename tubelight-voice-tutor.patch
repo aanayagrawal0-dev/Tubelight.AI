@@ -1,0 +1,976 @@
+diff --git a/backend/app/routers/generate.py b/backend/app/routers/generate.py
+index 847480c..0704d47 100644
+--- a/backend/app/routers/generate.py
++++ b/backend/app/routers/generate.py
+@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
+ 
+ from app.database import get_db
+ from app.models import Source, Chunk, Question
+-from app.schemas import QuestionOut
+-from app.services.llm_service import generate_questions_for_chunk
++from app.schemas import QuestionOut, SourceOut, QuickGenerateRequest
++from app.services.llm_service import generate_questions_for_chunk, generate_questions_from_topic
+ 
+ logger = logging.getLogger(__name__)
+ router = APIRouter(tags=["Generation"])
+@@ -115,6 +115,82 @@ async def generate_questions(source_id: int, db: Session = Depends(get_db)):
+     return all_questions
+ 
+ 
++@router.post("/quick-generate", response_model=SourceOut, status_code=201)
++async def quick_generate(data: QuickGenerateRequest, db: Session = Depends(get_db)):
++    """
++    Quick Start: generate a quiz-ready question pool directly from a typed
++    topic — no PDF upload required. This is the primary/hero entry point;
++    uploading material in Study Center remains available as an optional
++    way to ground questions in specific content.
++    """
++    source = Source(
++        filename=f"Quick Topic: {data.topic}",
++        subject=data.subject,
++        grade_level=data.grade_level,
++        topic=data.topic,
++        total_pages=0,
++    )
++    db.add(source)
++    db.flush()
++
++    chunk = Chunk(
++        source_id=source.id,
++        chunk_index=0,
++        text_content=f"[Quick Start — generated from AI general knowledge, topic: {data.topic}]",
++        token_count=0,
++    )
++    db.add(chunk)
++    db.flush()
++
++    try:
++        generated = await generate_questions_from_topic(
++            grade=data.grade_level, subject=data.subject, topic=data.topic,
++        )
++    except Exception as e:
++        db.rollback()
++        raise HTTPException(status_code=502, detail=f"LLM failed to generate questions: {str(e)}")
++
++    if not generated:
++        db.rollback()
++        raise HTTPException(status_code=502, detail="LLM returned no questions for this topic. Try rephrasing it.")
++
++    seen_hashes = set()
++    count = 0
++    for q_data in generated:
++        q_hash = _get_question_hash(q_data.question, q_data.options)
++        if q_hash in seen_hashes:
++            continue
++        seen_hashes.add(q_hash)
++        question = Question(
++            chunk_id=chunk.id,
++            question=q_data.question,
++            type=q_data.type,
++            options=q_data.options,
++            answer=q_data.answer,
++            difficulty=q_data.difficulty,
++            explanation=q_data.explanation,
++            hint=q_data.hint,
++        )
++        db.add(question)
++        count += 1
++
++    db.commit()
++    db.refresh(source)
++
++    logger.info(f"Quick-generated {count} questions for topic '{data.topic}' ({data.subject})")
++
++    return SourceOut(
++        id=source.id,
++        filename=source.filename,
++        subject=source.subject,
++        grade_level=source.grade_level,
++        topic=source.topic,
++        total_pages=source.total_pages,
++        upload_time=source.upload_time,
++        chunk_count=1,
++    )
++
++
+ @router.get("/questions", response_model=list[QuestionOut])
+ def list_all_questions(
+     source_id: int | None = None,
+diff --git a/backend/app/routers/quiz.py b/backend/app/routers/quiz.py
+index 1cd8ece..eceaaab 100644
+--- a/backend/app/routers/quiz.py
++++ b/backend/app/routers/quiz.py
+@@ -11,8 +11,12 @@ from sqlalchemy.orm import Session
+ 
+ from app.database import get_db
+ from app.models import Student, Question, Answer
+-from app.schemas import AnswerSubmit, AnswerResult, QuizResponse, QuizQuestionOut
++from app.schemas import (
++    AnswerSubmit, AnswerResult, QuizResponse, QuizQuestionOut,
++    TutorExplainRequest, TutorExplainResponse,
++)
+ from app.services.adaptive import select_questions_adaptive, update_mastery_after_answer
++from app.services.llm_service import generate_tutor_explanation
+ from app.config import get_settings
+ 
+ logger = logging.getLogger(__name__)
+@@ -211,3 +215,29 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
+         level_direction=direction,
+         streak_info=streak_info,
+     )
++
++
++@router.post("/tutor-explain", response_model=TutorExplainResponse)
++async def tutor_explain(data: TutorExplainRequest, db: Session = Depends(get_db)):
++    """
++    AI Tutor Mode: generate a short, personalized, spoken-friendly
++    explanation reacting to the student's specific wrong answer — used by
++    Voice Tutor Mode to speak a live reaction instead of reading the same
++    canned explanation every time.
++
++    Called AFTER /submit-answer, using the question the student already
++    answered. Falls back to the stored explanation if the LLM call fails,
++    so the tutor always has something to say.
++    """
++    question = db.query(Question).filter(Question.id == data.question_id).first()
++    if not question:
++        raise HTTPException(status_code=404, detail="Question not found.")
++
++    explanation = await generate_tutor_explanation(
++        question_text=question.question,
++        options=question.options,
++        correct_answer=question.answer,
++        selected_answer=data.selected_answer,
++        stored_explanation=question.explanation,
++    )
++    return TutorExplainResponse(explanation=explanation)
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 6f11cc7..8c8cc12 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -162,6 +162,28 @@ class AnalyticsOut(BaseModel):
+     recent_answers: list[RecentAnswer]
+ 
+ 
++# ── Quick Start (topic-only generation, no PDF required) ──────────────────────
++
++class QuickGenerateRequest(BaseModel):
++    """Kick off a quiz directly from a typed topic — no PDF upload needed.
++    This is the primary/hero entry point; PDF upload remains available as
++    an optional way to ground questions in specific material."""
++    subject: str = Field(..., min_length=1, max_length=100, example="Biology")
++    grade_level: str = Field(..., min_length=1, max_length=20, example="9")
++    topic: str = Field(..., min_length=1, max_length=200, example="Photosynthesis")
++
++
++# ── AI Tutor (live, spoken explanations) ───────────────────────────────────────
++
++class TutorExplainRequest(BaseModel):
++    question_id: int
++    selected_answer: str
++
++
++class TutorExplainResponse(BaseModel):
++    explanation: str
++
++
+ # ── Dashboard ───────────────────────────────────────────────────────────────
+ 
+ class TopicMasteryOut(BaseModel):
+diff --git a/backend/app/services/llm_service.py b/backend/app/services/llm_service.py
+index b703fea..a261a8d 100644
+--- a/backend/app/services/llm_service.py
++++ b/backend/app/services/llm_service.py
+@@ -107,6 +107,145 @@ async def generate_questions_for_chunk(
+         raise RuntimeError(f"LLM generation failed: {str(e)}")
+ 
+ 
++def build_quick_prompt(grade: str, subject: str, topic: str) -> str:
++    """Build a question-generation prompt for the topic-only ("Quick Start")
++    path — no source PDF/chunk exists, so the LLM draws on its own general
++    knowledge of the subject instead of a provided CONTENT block."""
++    return f"""### ROLE
++You are an expert Educational Content Designer for Tubelight. A student
++wants to practice a topic right now, with no uploaded material — generate
++questions from your own general knowledge of the subject.
++
++### INPUT DATA
++- GRADE_LEVEL: {grade}
++- SUBJECT: {subject}
++- TOPIC: {topic}
++
++### INSTRUCTIONS
++1. Generate exactly 10 questions covering the core concepts of TOPIC within SUBJECT.
++2. Include a mix of types: 4 Multiple Choice (MCQ), 2 True/False, 2 Fill-in-the-blank, and 2 of any type.
++3. Ensure the vocabulary and complexity are appropriate for GRADE_LEVEL {grade}.
++4. Assign a difficulty level ("easy", "medium", "hard") based on the cognitive depth required.
++5. For each question, also generate a short, helpful "hint" that nudges the student toward the answer WITHOUT giving it away directly.
++6. Keep every fact accurate and standard/textbook-level for this grade — do not invent obscure or disputed claims.
++
++### OUTPUT FORMAT
++Return ONLY a valid JSON array of objects. Do not include any conversational filler. Each object must follow this schema:
++{{
++  "question": "The question text",
++  "type": "MCQ | True/False | Fill-in-the-blank",
++  "options": ["option1", "option2", "option3", "option4"],
++  "answer": "The correct answer string",
++  "difficulty": "easy | medium | hard",
++  "source_chunk_id": "0",
++  "explanation": "Briefly explain why this is the correct answer.",
++  "hint": "A short, helpful clue that guides the student without revealing the answer."
++}}
++
++### CONSTRAINTS
++- For Fill-in-the-blank, use an underscore (_) for the missing word in the question.
++- For True/False, set options to ["True", "False"].
++- Ensure the 'answer' matches one of the 'options' exactly for MCQs and True/False.
++- Return ONLY the JSON array, no markdown formatting, no code blocks."""
++
++
++async def generate_questions_from_topic(
++    grade: str,
++    subject: str,
++    topic: str,
++) -> list[LLMGeneratedQuestion]:
++    """Quick Start path: generate a question pool directly from a topic
++    name, with no PDF/chunk required. Reuses the same parsing/validation
++    as the PDF-grounded path."""
++    prompt = build_quick_prompt(grade, subject, topic)
++    client = get_client()
++
++    try:
++        response = client.chat.completions.create(
++            model=settings.llm_model,
++            messages=[
++                {
++                    "role": "system",
++                    "content": "You are a precise educational content generator. Always respond with valid JSON only.",
++                },
++                {"role": "user", "content": prompt},
++            ],
++            temperature=settings.llm_temperature,
++            max_tokens=8000,
++        )
++        raw_output = response.choices[0].message.content.strip()
++        return _parse_llm_response(raw_output, chunk_id=0)
++    except Exception as e:
++        logger.error(f"LLM quick-generate call failed for topic '{topic}': {e}")
++        raise RuntimeError(f"LLM generation failed: {str(e)}")
++
++
++def build_tutor_prompt(
++    question_text: str,
++    options: list[str] | None,
++    correct_answer: str,
++    selected_answer: str,
++    stored_explanation: str | None,
++) -> str:
++    """Build a prompt for a short, spoken-friendly, personalized tutor
++    explanation reacting to the STUDENT'S OWN wrong answer — not just the
++    generic stored explanation."""
++    options_block = f"\nOptions were: {', '.join(options)}" if options else ""
++    return f"""### ROLE
++You are a warm, encouraging AI tutor speaking OUT LOUD to a student who just
++answered a practice question incorrectly. This will be read aloud by
++text-to-speech, so it must sound natural when spoken.
++
++### CONTEXT
++Question: "{question_text}"{options_block}
++The student answered: "{selected_answer}"
++The correct answer is: "{correct_answer}"
++Reference explanation (for your own understanding, don't just repeat it verbatim): "{stored_explanation or ''}"
++
++### INSTRUCTIONS
++1. In 2-3 short sentences, gently explain WHY the correct answer is right, in simple, conversational language.
++2. If it's instructive, briefly note what might have led to their specific wrong answer — but stay encouraging, never scolding.
++3. End on an encouraging, forward-looking note (e.g. inviting them to try the next one).
++4. Do NOT use markdown, bullet points, or any formatting — this is spoken text only.
++5. Keep it under 60 words total so it stays quick to listen to.
++
++Return ONLY the spoken explanation text, nothing else."""
++
++
++async def generate_tutor_explanation(
++    question_text: str,
++    options: list[str] | None,
++    correct_answer: str,
++    selected_answer: str,
++    stored_explanation: str | None,
++) -> str:
++    """Live AI Tutor Mode: generate a short, personalized, spoken-friendly
++    explanation reacting to the student's specific wrong answer."""
++    prompt = build_tutor_prompt(
++        question_text, options, correct_answer, selected_answer, stored_explanation
++    )
++    client = get_client()
++
++    try:
++        response = client.chat.completions.create(
++            model=settings.llm_model,
++            messages=[
++                {
++                    "role": "system",
++                    "content": "You are a warm, concise spoken-language AI tutor. Never use markdown.",
++                },
++                {"role": "user", "content": prompt},
++            ],
++            temperature=0.5,
++            max_tokens=200,
++        )
++        return response.choices[0].message.content.strip()
++    except Exception as e:
++        logger.error(f"Tutor explanation call failed: {e}")
++        # Graceful fallback so the UI always has something to say/speak
++        return stored_explanation or "That wasn't quite right, but you're learning — let's try the next one."
++
++
+ def _parse_llm_response(raw: str, chunk_id: int) -> list[LLMGeneratedQuestion]:
+     """
+     Parse and validate the LLM's JSON response.
+diff --git a/frontend/app.js b/frontend/app.js
+index 5874d35..54fc531 100644
+--- a/frontend/app.js
++++ b/frontend/app.js
+@@ -26,7 +26,11 @@ const state = {
+     masteryLevel: "medium",
+     // Charts
+     chartMastery: null,
+-    chartSubject: null
++    chartSubject: null,
++    // Voice Tutor Mode
++    voiceTutorMode: false,
++    recognition: null,
++    isListening: false,
+ };
+ 
+ // ── Init ──────────────────────────────────────────────────────────────────
+@@ -35,11 +39,14 @@ document.addEventListener("DOMContentLoaded", async () => {
+     initSidebar();
+     initDropZone();
+     initUploadForm();
++    initQuickStartForm();
+     initGenerateBtn();
+     initFetchQuizBtn();
+     initStudentEntry();
+     initHintBtn();
+     initReadAloudBtn();
++    initVoiceTutorToggle();
++    initVoiceAnswerBtn();
+     initSubmitAnswer();
+     initNextBtn();
+     initRestartBtn();
+@@ -97,6 +104,15 @@ function speak(text) {
+     window.speechSynthesis.speak(utterance);
+ }
+ 
++function buildSpokenQuestionText(q) {
++    let toSpeak = q.question;
++    if (q.options && q.options.length) {
++        const letters = ["A", "B", "C", "D"];
++        toSpeak += ". Options: " + q.options.map((o, i) => `${letters[i]}, ${o}`).join(". ");
++    }
++    return toSpeak;
++}
++
+ function initReadAloudBtn() {
+     const btn = document.getElementById("btn-read-aloud");
+     if (!btn) return;
+@@ -111,14 +127,8 @@ function initReadAloudBtn() {
+             return;
+         }
+ 
+-        let toSpeak = q.question;
+-        if (q.options && q.options.length) {
+-            const letters = ["A", "B", "C", "D"];
+-            toSpeak += ". Options: " + q.options.map((o, i) => `${letters[i]}, ${o}`).join(". ");
+-        }
+-
+         btn.classList.add("speaking");
+-        const utterance = new SpeechSynthesisUtterance(toSpeak);
++        const utterance = new SpeechSynthesisUtterance(buildSpokenQuestionText(q));
+         utterance.rate = 0.95;
+         utterance.onend = () => btn.classList.remove("speaking");
+         utterance.onerror = () => btn.classList.remove("speaking");
+@@ -127,6 +137,170 @@ function initReadAloudBtn() {
+     });
+ }
+ 
++// ── Voice Tutor Mode ──────────────────────────────────────────────────────
++// Additive, opt-in layer: the manual keyboard/mouse flow works exactly as
++// before regardless of this being on. Uses the browser's built-in Web
++// Speech API (SpeechRecognition + SpeechSynthesis) — no external service.
++
++function initVoiceTutorToggle() {
++    const checkbox = document.getElementById("voice-tutor-checkbox");
++    if (!checkbox) return;
++
++    checkbox.addEventListener("change", () => {
++        state.voiceTutorMode = checkbox.checked;
++        const micBtn = document.getElementById("btn-voice-answer");
++        if (micBtn) micBtn.style.display = state.voiceTutorMode ? "inline-flex" : "none";
++        if (!state.voiceTutorMode) stopListening();
++    });
++}
++
++function getSpeechRecognition() {
++    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
++    if (!SR) return null;
++    const recognition = new SR();
++    recognition.lang = "en-US";
++    recognition.continuous = false;
++    recognition.interimResults = false;
++    recognition.maxAlternatives = 3;
++    return recognition;
++}
++
++// Match a spoken transcript to one of the current question's MCQ options —
++// by spoken letter ("A" / "option B"), or by best text overlap.
++function matchSpokenToOption(transcript, options) {
++    if (!options || !options.length) return null;
++    const clean = transcript.trim().toLowerCase().replace(/[^\w\s]/g, "");
++    const letters = ["a", "b", "c", "d"];
++
++    const words = clean.split(/\s+/).filter(Boolean);
++    if (words.length <= 3) {
++        for (let i = 0; i < letters.length && i < options.length; i++) {
++            if (words.includes(letters[i])) return options[i];
++        }
++    }
++
++    let best = null;
++    let bestScore = 0;
++    for (const opt of options) {
++        const optClean = opt.toLowerCase().replace(/[^\w\s]/g, "");
++        if (clean === optClean) return opt;
++        if (clean.includes(optClean) || optClean.includes(clean)) {
++            const score = Math.min(clean.length, optClean.length);
++            if (score > bestScore) {
++                bestScore = score;
++                best = opt;
++            }
++        }
++    }
++    return best;
++}
++
++function initVoiceAnswerBtn() {
++    const btn = document.getElementById("btn-voice-answer");
++    if (!btn) return;
++
++    btn.addEventListener("click", () => {
++        if (state.isListening) {
++            stopListening();
++        } else {
++            startListening();
++        }
++    });
++}
++
++function startListening() {
++    const recognition = getSpeechRecognition();
++    if (!recognition) {
++        showToast("Voice answering isn't supported in this browser — try Chrome, or answer manually.", "error");
++        return;
++    }
++
++    const btn = document.getElementById("btn-voice-answer");
++    const label = document.getElementById("btn-voice-answer-label");
++    const transcriptEl = document.getElementById("voice-transcript");
++
++    state.recognition = recognition;
++    state.isListening = true;
++    if (btn) btn.classList.add("listening");
++    if (label) label.textContent = "Listening… tap to stop";
++    if (transcriptEl) {
++        transcriptEl.style.display = "block";
++        transcriptEl.textContent = "Listening…";
++    }
++
++    recognition.onresult = (event) => {
++        const transcript = event.results[0][0].transcript;
++        if (transcriptEl) transcriptEl.textContent = `Heard: "${transcript}"`;
++        handleVoiceAnswer(transcript);
++    };
++    recognition.onerror = () => {
++        showToast("Couldn't hear that clearly — try again or answer manually.", "error");
++        stopListening();
++    };
++    recognition.onend = () => stopListening();
++
++    try {
++        recognition.start();
++    } catch (e) {
++        stopListening();
++    }
++}
++
++function stopListening() {
++    if (state.recognition) {
++        try { state.recognition.stop(); } catch (e) { /* already stopped */ }
++    }
++    state.isListening = false;
++    const btn = document.getElementById("btn-voice-answer");
++    const label = document.getElementById("btn-voice-answer-label");
++    if (btn) btn.classList.remove("listening");
++    if (label) label.textContent = "Answer by Voice";
++}
++
++function handleVoiceAnswer(transcript) {
++    const q = state.quizQuestions[state.currentQuestionIdx];
++    if (!q) return;
++
++    if (q.type === "Fill-in-the-blank") {
++        const input = document.getElementById("fill-answer");
++        input.value = transcript.trim();
++        document.getElementById("btn-submit-answer").disabled = false;
++        setTimeout(() => submitCurrentAnswer(), 700);
++        return;
++    }
++
++    const matched = matchSpokenToOption(transcript, q.options);
++    if (!matched) {
++        showToast(`Didn't catch a matching option in "${transcript}" — try again or tap an option.`, "error");
++        return;
++    }
++
++    const optionsGrid = document.getElementById("options-grid");
++    optionsGrid.querySelectorAll(".option-btn").forEach((b) => {
++        b.classList.toggle("selected", b.dataset.value === matched);
++    });
++    state.selectedAnswer = matched;
++    document.getElementById("btn-submit-answer").disabled = false;
++
++    setTimeout(() => submitCurrentAnswer(), 700);
++}
++
++// Fetch a short, personalized spoken explanation reacting to the
++// student's specific wrong answer, and speak it aloud.
++async function speakTutorExplanation(questionId, selectedAnswer, fallbackText) {
++    try {
++        const resp = await fetch(`${API}/tutor-explain`, {
++            method: "POST",
++            headers: { "Content-Type": "application/json" },
++            body: JSON.stringify({ question_id: questionId, selected_answer: selectedAnswer }),
++        });
++        const data = resp.ok ? await resp.json() : null;
++        speak(data && data.explanation ? data.explanation : fallbackText);
++    } catch (e) {
++        speak(fallbackText);
++    }
++}
++
+ // ── Persistent Session ────────────────────────────────────────────────────
+ async function checkPersistentSession() {
+     const storedId = localStorage.getItem("tubelight_student_id");
+@@ -179,11 +353,11 @@ async function checkPersistentSession() {
+                 </div>
+ 
+                 <div style="margin-top: 24px; display: flex; gap: 12px;">
+-                    <button class="btn-primary" id="btn-goto-study" style="flex:1;">Go to Study Center →</button>
++                    <button class="btn-primary" id="btn-goto-study" style="flex:1; background: rgba(255,255,255,0.1); color: var(--text-primary);">Import Material (optional) →</button>
+                     <button class="btn-primary" id="btn-logout" style="flex:1; background: rgba(255,255,255,0.1); color: var(--text-primary);">Logout</button>
+                 </div>
+             `;
+-            
++
+             document.getElementById("btn-logout").addEventListener("click", () => {
+                 localStorage.removeItem("tubelight_student_id");
+                 window.location.reload();
+@@ -197,6 +371,7 @@ async function checkPersistentSession() {
+             initDashboardCharts(data.masteries);
+         }
+ 
++        showQuickStartCard();
+         showView("dashboard");
+     } catch (e) {
+         console.warn("Error checking session:", e);
+@@ -204,6 +379,13 @@ async function checkPersistentSession() {
+     }
+ }
+ 
++// Quick Start is the primary hero action — surface it as soon as we know
++// who the student is, whether via a fresh login or a restored session.
++function showQuickStartCard() {
++    const card = document.getElementById("quick-start-card");
++    if (card) card.style.display = "block";
++}
++
+ function initDashboardCharts(masteries) {
+     if (!masteries || masteries.length === 0) return;
+ 
+@@ -408,6 +590,51 @@ function initDropZone() {
+ }
+ 
+ // ── Upload Form ───────────────────────────────────────────────────────────
++// ── Quick Start (primary entry point — no PDF required) ────────────────────
++function initQuickStartForm() {
++    const form = document.getElementById("quick-start-form");
++    if (!form) return;
++
++    form.addEventListener("submit", async (e) => {
++        e.preventDefault();
++
++        if (!state.studentId) {
++            showToast("Please log in first.", "error");
++            return;
++        }
++
++        const subject = document.getElementById("qs-subject").value.trim();
++        const grade_level = document.getElementById("qs-grade").value.trim();
++        const topic = document.getElementById("qs-topic").value.trim();
++        if (!subject || !grade_level || !topic) return;
++
++        const btn = document.getElementById("btn-quick-start");
++        setLoading(btn, true);
++
++        try {
++            const resp = await fetch(`${API}/quick-generate`, {
++                method: "POST",
++                headers: { "Content-Type": "application/json" },
++                body: JSON.stringify({ subject, grade_level, topic }),
++            });
++            if (!resp.ok) {
++                const err = await resp.json();
++                throw new Error(err.detail || "Couldn't generate a quiz for that topic.");
++            }
++
++            const data = await resp.json();
++            state.sourceId = data.id;
++            state.sourceInfo = data;
++
++            showView("quiz");
++        } catch (err) {
++            showToast("Error: " + err.message, "error");
++        } finally {
++            setLoading(btn, false);
++        }
++    });
++}
++
+ function initUploadForm() {
+     const form = document.getElementById("upload-form");
+     form.addEventListener("submit", async (e) => {
+@@ -596,15 +823,9 @@ function initStudentEntry() {
+             // Persist session
+             localStorage.setItem("tubelight_student_id", student.id);
+ 
+-            // Fetch dashboard data
++            // Fetch dashboard data — lands on Dashboard with Quick Start
++            // ready, which is the primary way into a quiz now.
+             await checkPersistentSession();
+-            
+-            // Redirect to study center after login if source doesn't exist, else quiz
+-            if (!state.sourceInfo) {
+-                showView("study");
+-            } else {
+-                showView("quiz");
+-            }
+         } catch (err) {
+             showToast("Error: " + err.message, "error");
+         }
+@@ -651,6 +872,13 @@ function showQuestion() {
+ 
+     state.selectedAnswer = null;
+     state.hintUsed = false;
++    stopListening();
++
++    const voiceTranscript = document.getElementById("voice-transcript");
++    if (voiceTranscript) {
++        voiceTranscript.style.display = "none";
++        voiceTranscript.textContent = "";
++    }
+ 
+     // Reset UI
+     const card = document.getElementById("question-card");
+@@ -714,6 +942,13 @@ function showQuestion() {
+     document.getElementById("btn-submit-answer").disabled = true;
+     document.getElementById("feedback-overlay").style.display = "none";
+     updateProgress();
++
++    if (state.voiceTutorMode) {
++        window.speechSynthesis.cancel();
++        const utterance = new SpeechSynthesisUtterance(buildSpokenQuestionText(q));
++        utterance.rate = 0.95;
++        window.speechSynthesis.speak(utterance);
++    }
+ }
+ 
+ // ── Hint ──────────────────────────────────────────────────────────────────
+@@ -734,48 +969,52 @@ function initHintBtn() {
+ }
+ 
+ // ── Submit Answer ─────────────────────────────────────────────────────────
+-function initSubmitAnswer() {
+-    document.getElementById("btn-submit-answer").addEventListener("click", async () => {
+-        const q = state.quizQuestions[state.currentQuestionIdx];
+-
+-        // Get selected answer
+-        let answer = state.selectedAnswer;
+-        if (q.type === "Fill-in-the-blank") {
+-            answer = document.getElementById("fill-answer").value.trim();
+-        }
++// Extracted so both the manual "Submit Answer" click and Voice Tutor Mode's
++// auto-submit-after-speaking path can call the same logic.
++async function submitCurrentAnswer() {
++    const q = state.quizQuestions[state.currentQuestionIdx];
++    if (!q) return;
+ 
+-        if (!answer) return;
++    let answer = state.selectedAnswer;
++    if (q.type === "Fill-in-the-blank") {
++        answer = document.getElementById("fill-answer").value.trim();
++    }
+ 
+-        const btn = document.getElementById("btn-submit-answer");
+-        btn.disabled = true;
++    if (!answer) return;
+ 
+-        try {
+-            const resp = await fetch(`${API}/submit-answer`, {
+-                method: "POST",
+-                headers: { "Content-Type": "application/json" },
+-                body: JSON.stringify({
+-                    student_id: state.studentId,
+-                    question_id: q.id,
+-                    selected_answer: answer,
+-                    hint_used: state.hintUsed,
+-                }),
+-            });
++    const btn = document.getElementById("btn-submit-answer");
++    btn.disabled = true;
+ 
+-            if (!resp.ok) {
+-                const err = await resp.json();
+-                throw new Error(err.detail || "Submission failed");
+-            }
++    try {
++        const resp = await fetch(`${API}/submit-answer`, {
++            method: "POST",
++            headers: { "Content-Type": "application/json" },
++            body: JSON.stringify({
++                student_id: state.studentId,
++                question_id: q.id,
++                selected_answer: answer,
++                hint_used: state.hintUsed,
++            }),
++        });
+ 
+-            const result = await resp.json();
+-            showFeedback(result, q);
+-        } catch (err) {
+-            showToast("Error: " + err.message, "error");
+-            btn.disabled = false;
++        if (!resp.ok) {
++            const err = await resp.json();
++            throw new Error(err.detail || "Submission failed");
+         }
+-    });
++
++        const result = await resp.json();
++        showFeedback(result, q, answer);
++    } catch (err) {
++        showToast("Error: " + err.message, "error");
++        btn.disabled = false;
++    }
+ }
+ 
+-function showFeedback(result, question) {
++function initSubmitAnswer() {
++    document.getElementById("btn-submit-answer").addEventListener("click", () => submitCurrentAnswer());
++}
++
++function showFeedback(result, question, selectedAnswer) {
+     const overlay = document.getElementById("feedback-overlay");
+     const card = document.getElementById("feedback-card");
+     const icon = document.getElementById("feedback-icon");
+@@ -817,6 +1056,18 @@ function showFeedback(result, question) {
+     }
+ 
+     overlay.style.display = "flex";
++
++    // Voice Tutor Mode: close the loop with a spoken reaction — a live,
++    // personalized explanation on wrong answers rather than reading the
++    // same canned text every time.
++    if (state.voiceTutorMode) {
++        window.speechSynthesis.cancel();
++        if (result.is_correct) {
++            speak("Correct! " + (result.streak_info || ""));
++        } else {
++            speakTutorExplanation(question.id, selectedAnswer, result.explanation || result.streak_info);
++        }
++    }
+ }
+ 
+ // ── Level Change Banner ──────────────────────────────────────────────────
+diff --git a/frontend/index.html b/frontend/index.html
+index 13b9bdb..c54665b 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -27,15 +27,15 @@
+                 <button class="sidebar-btn active" data-view="dashboard" id="nav-dashboard" aria-current="page">
+                     <span class="icon" aria-hidden="true">🏠</span> Home / Dashboard
+                 </button>
+-                <button class="sidebar-btn" data-view="study" id="nav-study">
+-                    <span class="icon" aria-hidden="true">📚</span> Study Center
+-                </button>
+                 <button class="sidebar-btn" data-view="quiz" id="nav-quiz">
+                     <span class="icon" aria-hidden="true">🎯</span> Quiz Hub
+                 </button>
+                 <button class="sidebar-btn" data-view="history" id="nav-history">
+                     <span class="icon" aria-hidden="true">📊</span> History
+                 </button>
++                <button class="sidebar-btn" data-view="study" id="nav-study">
++                    <span class="icon" aria-hidden="true">📚</span> Import Material
++                </button>
+             </nav>
+         </aside>
+ 
+@@ -73,14 +73,42 @@
+                             <!-- JS injects welcome content and charts here -->
+                         </div>
+                     </div>
++
++                    <!-- Quick Start — the primary way into a quiz: no PDF required -->
++                    <div class="glass-card" id="quick-start-card" style="display:none;">
++                        <div class="card-header">
++                            <h2>🚀 Quick Start</h2>
++                            <p class="subtitle">Type any topic and start an adaptive quiz right now — no upload needed.</p>
++                        </div>
++                        <form id="quick-start-form" class="upload-form">
++                            <div class="form-row">
++                                <div class="form-group">
++                                    <label for="qs-subject">Subject</label>
++                                    <input type="text" id="qs-subject" placeholder="e.g. Biology" required>
++                                </div>
++                                <div class="form-group">
++                                    <label for="qs-grade">Grade Level</label>
++                                    <input type="text" id="qs-grade" placeholder="e.g. 9" required>
++                                </div>
++                                <div class="form-group">
++                                    <label for="qs-topic">Topic</label>
++                                    <input type="text" id="qs-topic" placeholder="e.g. Photosynthesis" required>
++                                </div>
++                            </div>
++                            <button type="submit" class="btn-primary" id="btn-quick-start">
++                                <span class="btn-text">Start Learning Now 🚀</span>
++                                <span class="btn-loader" style="display:none;"></span>
++                            </button>
++                        </form>
++                    </div>
+                 </section>
+ 
+                 <!-- VIEW: Study Center (Upload & Generate) -->
+                 <section class="view-panel" id="view-study">
+                     <div class="glass-card upload-card mb-4">
+                         <div class="card-header">
+-                            <h1>Study Center</h1>
+-                            <p class="subtitle">Upload your course material to generate adaptive quizzes.</p>
++                            <h1>Import Material <span class="optional-badge">Optional</span></h1>
++                            <p class="subtitle">Have specific course material? Upload a PDF to ground questions in it. Otherwise, Quick Start on the Dashboard generates a quiz on any topic instantly.</p>
+                         </div>
+                         <form id="upload-form" class="upload-form">
+                             <div class="drop-zone" id="drop-zone" role="button" tabindex="0"
+@@ -140,6 +168,11 @@
+                         <div id="quiz-pre-start" class="text-center" style="padding: 40px 0;">
+                             <h2>You are ready for a Quiz!</h2>
+                             <p style="color: var(--text-secondary); margin-bottom: 24px;">We'll fetch unique questions tailored to your current mastery level.</p>
++                            <label class="voice-tutor-toggle" for="voice-tutor-checkbox">
++                                <input type="checkbox" id="voice-tutor-checkbox">
++                                <span aria-hidden="true">🎙️</span>
++                                Voice Tutor Mode — questions read aloud, answer by speaking, live spoken explanations
++                            </label>
+                             <button class="btn-primary" id="btn-fetch-quiz" style="max-width: 250px; margin: 0 auto;">Start Quiz Now</button>
+                         </div>
+ 
+@@ -192,7 +225,7 @@
+                                     <input type="text" id="fill-answer" placeholder="Type your answer...">
+                                 </div>
+ 
+-                                <!-- Hint & Read Aloud -->
++                                <!-- Hint, Read Aloud & Voice Answer -->
+                                 <div class="hint-section">
+                                     <button class="btn-hint" id="btn-read-aloud" type="button" aria-label="Read question and options aloud">
+                                         <span class="hint-icon" aria-hidden="true">🔊</span>
+@@ -202,9 +235,14 @@
+                                         <span class="hint-icon" aria-hidden="true">💡</span>
+                                         Need a hint?
+                                     </button>
++                                    <button class="btn-hint" id="btn-voice-answer" type="button" style="display:none;" aria-label="Answer by speaking">
++                                        <span class="hint-icon" aria-hidden="true">🎤</span>
++                                        <span id="btn-voice-answer-label">Answer by Voice</span>
++                                    </button>
+                                     <div class="hint-content" id="hint-content" style="display:none;" aria-live="polite">
+                                         <p id="hint-text"></p>
+                                     </div>
++                                    <div class="voice-transcript" id="voice-transcript" style="display:none;" aria-live="polite"></div>
+                                 </div>
+ 
+                                 <button class="btn-primary btn-submit-answer" id="btn-submit-answer" disabled>
+diff --git a/frontend/styles.css b/frontend/styles.css
+index b15cfa1..8d3d170 100644
+--- a/frontend/styles.css
++++ b/frontend/styles.css
+@@ -898,6 +898,63 @@ h1, h2, h3, h4, h5, h6 {
+     color: var(--success);
+ }
+ 
++/* ── Voice Tutor Mode ─────────────────────────────────────────────────── */
++.voice-tutor-toggle {
++    display: flex;
++    align-items: center;
++    justify-content: center;
++    gap: 10px;
++    max-width: 480px;
++    margin: 0 auto 20px;
++    padding: 12px 20px;
++    background: rgba(99, 102, 241, 0.08);
++    border: 1px solid rgba(99, 102, 241, 0.25);
++    border-radius: var(--radius-md);
++    color: var(--text-secondary);
++    font-size: 0.85rem;
++    cursor: pointer;
++    text-align: left;
++}
++
++.voice-tutor-toggle input {
++    flex-shrink: 0;
++    width: 18px;
++    height: 18px;
++    accent-color: var(--accent-1);
++    cursor: pointer;
++}
++
++#btn-voice-answer.listening {
++    background: rgba(239, 68, 68, 0.15);
++    border-color: rgba(239, 68, 68, 0.5);
++    color: var(--error);
++    animation: hint-pulse 1s ease-in-out infinite;
++}
++
++.voice-transcript {
++    flex-basis: 100%;
++    text-align: center;
++    font-size: 0.85rem;
++    color: var(--text-muted);
++    font-style: italic;
++}
++
++/* ── Optional badge (Import Material de-emphasis) ────────────────────────── */
++.optional-badge {
++    display: inline-block;
++    font-size: 0.6rem;
++    font-weight: 700;
++    letter-spacing: 0.05em;
++    text-transform: uppercase;
++    color: var(--text-muted);
++    background: rgba(255, 255, 255, 0.06);
++    border: 1px solid var(--glass-border);
++    border-radius: 100px;
++    padding: 3px 10px;
++    vertical-align: middle;
++    margin-left: 10px;
++}
++
+ /* ── Toast Notifications (replaces blocking alert()) ─────────────────────── */
+ #toast-container {
+     position: fixed;

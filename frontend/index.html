@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tubelight — Adaptive Quiz Engine</title>
+    <meta name="description" content="AI-powered adaptive educational quiz system with hint scaffolding">
+    <meta name="theme-color" content="#b7cdd9">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script>
+        // Point this at your deployed backend when hosting the live demo.
+        // Left unset, app.js falls back to http://localhost:8000/api for local dev.
+        // window.TUBELIGHT_API_BASE = "https://your-backend.example.com/api";
+    </script>
+</head>
+<body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <!-- ── SVG icon sprite (all UI icons; no emoji anywhere) ─────────────── -->
+    <svg width="0" height="0" class="svg-sprite" aria-hidden="true" focusable="false">
+        <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/></symbol>
+        <symbol id="i-chart" viewBox="0 0 24 24"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="18" y1="20" x2="18" y2="10"/></symbol>
+        <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 22 8.5 12 15 2 8.5 12 2"/><polyline points="2 15.5 12 22 22 15.5"/></symbol>
+        <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/><line x1="4" y1="19" x2="20" y2="19"/></symbol>
+        <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+        <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+        <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0z"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+        <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1v.2h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></symbol>
+        <symbol id="i-volume" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19 5a9 9 0 0 1 0 14"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></symbol>
+        <symbol id="i-arrow-right" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></symbol>
+        <symbol id="i-arrow-up" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></symbol>
+        <symbol id="i-arrow-down" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+        <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 2c.6 5.2 4.2 8.8 10 10-5.8 1.2-9.4 4.8-10 10-.6-5.2-4.2-8.8-10-10 5.8-1.2 9.4-4.8 10-10z"/></symbol>
+    </svg>
+
+    <div class="app-shell">
+        <!-- ── Sidebar (icon rail) ────────────────────────────────────────── -->
+        <aside class="sidebar" aria-label="Main navigation">
+            <div class="nav-brand" aria-hidden="true">
+                <svg class="ic ic-fill brand-mark" viewBox="0 0 24 24"><use href="#i-sparkle"/></svg>
+            </div>
+            <nav class="sidebar-nav" role="navigation" aria-label="Sections">
+                <button class="sidebar-btn active" data-view="dashboard" id="nav-dashboard" aria-current="page" aria-label="Dashboard">
+                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg>
+                </button>
+                <button class="sidebar-btn" data-view="quiz" id="nav-quiz" aria-label="Quiz Hub">
+                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-edit"/></svg>
+                </button>
+                <button class="sidebar-btn" data-view="history" id="nav-history" aria-label="Progress">
+                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-chart"/></svg>
+                </button>
+                <button class="sidebar-btn" data-view="study" id="nav-study" aria-label="Import material">
+                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-folder"/></svg>
+                </button>
+                <button class="sidebar-btn sidebar-ghost" type="button" id="nav-headphones" aria-label="Support">
+                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-headphones"/></svg>
+                </button>
+                <button class="sidebar-btn sidebar-ghost" type="button" id="nav-settings" aria-label="Settings">
+                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-settings"/></svg>
+                </button>
+            </nav>
+            <button class="sidebar-btn sidebar-logout" type="button" id="btn-logout" aria-label="Log out">
+                <svg class="ic" viewBox="0 0 24 24"><use href="#i-logout"/></svg>
+            </button>
+        </aside>
+
+        <!-- ── Content ────────────────────────────────────────────────────── -->
+        <main class="main-content" id="main-content" role="main" tabindex="-1">
+            <div id="sr-announcer" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
+            <!-- Global top bar -->
+            <header class="topbar">
+                <div class="welcome-block">
+                    <span class="welcome-pre">Welcome to</span>
+                    <span class="wordmark">Tube<span class="wordmark-accent">light</span></span>
+                </div>
+                <div class="search-box">
+                    <label for="global-search" class="visually-hidden">Search courses and lessons</label>
+                    <input type="text" id="global-search" placeholder="Search">
+                    <button type="button" class="search-btn" id="search-btn" aria-label="Search">
+                        <svg class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg>
+                    </button>
+                </div>
+                <div class="topbar-user">
+                    <button type="button" class="bell-btn" aria-label="Notifications">
+                        <svg class="ic" viewBox="0 0 24 24"><use href="#i-bell"/></svg>
+                        <span class="bell-dot" aria-hidden="true"></span>
+                    </button>
+                    <div class="user-chip">
+                        <span class="ava ava-user" aria-hidden="true"><svg class="ic ic-fill" viewBox="0 0 24 24"><use href="#i-user"/></svg></span>
+                        <span class="user-meta">
+                            <span class="user-name" id="user-name">Learner</span>
+                            <span class="user-handle" id="user-handle">@learner</span>
+                        </span>
+                    </div>
+                </div>
+            </header>
+
+            <div class="views-container">
+
+                <!-- ══ VIEW: Dashboard ═══════════════════════════════════════ -->
+                <section class="view-panel active" id="view-dashboard">
+                    <div class="section-head">
+                        <h1 class="page-title">My courses</h1>
+                        <div class="filter-pills" id="filter-pills" role="tablist" aria-label="Filter courses">
+                            <button class="pill active" data-filter="all">All courses</button>
+                            <button class="pill" data-filter="Marketing">Marketing</button>
+                            <button class="pill" data-filter="Computer Science">Computer Science</button>
+                            <button class="pill" data-filter="Psychology">Psychology</button>
+                        </div>
+                    </div>
+
+                    <!-- Course cards -->
+                    <div class="course-grid" id="course-grid">
+                        <article class="course-card card-yellow" data-category="Marketing"
+                                 data-subject="Marketing" data-grade="Beginner" data-topic="Creative Writing">
+                            <div class="course-card-top">
+                                <span class="cat-pill">Marketing</span>
+                                <button class="bookmark-btn is-saved" type="button" aria-label="Bookmark course" aria-pressed="true">
+                                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-bookmark"/></svg>
+                                </button>
+                            </div>
+                            <h2 class="course-title">Creative Writing for Beginners</h2>
+                            <div class="course-progress">
+                                <div class="progress-row">
+                                    <span class="progress-label">Progress</span>
+                                    <span class="progress-count">5/20 lessons</span>
+                                </div>
+                                <div class="progress-bar"><div class="progress-fill" style="width:25%"></div></div>
+                            </div>
+                            <div class="course-footer">
+                                <span class="ava-stack" data-count="4" data-extra="120"></span>
+                                <button class="btn-continue" type="button">Continue</button>
+                            </div>
+                        </article>
+
+                        <article class="course-card card-purple" data-category="Computer Science"
+                                 data-subject="Computer Science" data-grade="Beginner" data-topic="Digital Illustration with Adobe Illustrator">
+                            <div class="course-card-top">
+                                <span class="cat-pill">Computer Science</span>
+                                <button class="bookmark-btn is-saved" type="button" aria-label="Bookmark course" aria-pressed="true">
+                                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-bookmark"/></svg>
+                                </button>
+                            </div>
+                            <h2 class="course-title">Digital Illustration with Adobe Illustrator</h2>
+                            <div class="course-progress">
+                                <div class="progress-row">
+                                    <span class="progress-label">Progress</span>
+                                    <span class="progress-count">12/50 lessons</span>
+                                </div>
+                                <div class="progress-bar"><div class="progress-fill" style="width:24%"></div></div>
+                            </div>
+                            <div class="course-footer">
+                                <span class="ava-stack" data-count="4" data-extra="80"></span>
+                                <button class="btn-continue" type="button">Continue</button>
+                            </div>
+                        </article>
+
+                        <article class="course-card card-blue" data-category="Psychology"
+                                 data-subject="Psychology" data-grade="Beginner" data-topic="Public Speaking and Leadership">
+                            <div class="course-card-top">
+                                <span class="cat-pill">Psychology</span>
+                                <button class="bookmark-btn" type="button" aria-label="Bookmark course" aria-pressed="false">
+                                    <svg class="ic" viewBox="0 0 24 24"><use href="#i-bookmark"/></svg>
+                                </button>
+                            </div>
+                            <h2 class="course-title">Public Speaking and Leadership</h2>
+                            <div class="course-progress">
+                                <div class="progress-row">
+                                    <span class="progress-label">Progress</span>
+                                    <span class="progress-count">18/22 lessons</span>
+                                </div>
+                                <div class="progress-bar"><div class="progress-fill" style="width:82%"></div></div>
+                            </div>
+                            <div class="course-footer">
+                                <span class="ava-stack" data-count="4" data-extra="24"></span>
+                                <button class="btn-continue" type="button">Continue</button>
+                            </div>
+                        </article>
+                    </div>
+
+                    <!-- Lower row: next lessons + promo -->
+                    <div class="dash-lower">
+                        <div class="lessons-card">
+                            <div class="lessons-head">
+                                <h2>My next lessons</h2>
+                                <button class="link-btn" type="button" id="view-all-lessons">View all lessons</button>
+                            </div>
+                            <div class="lessons-table" id="lessons-table">
+                                <div class="lessons-colhead">
+                                    <span>Lesson</span>
+                                    <span>Teacher</span>
+                                    <span>Duration</span>
+                                </div>
+
+                                <button class="lesson-row" type="button" data-subject="Marketing" data-grade="Beginner" data-topic="Creative Writing">
+                                    <span class="lesson-main">
+                                        <span class="lesson-title">01. Introduction to Creative Writing</span>
+                                        <span class="lesson-sub">Creative writing for beginners</span>
+                                    </span>
+                                    <span class="lesson-teacher"><span class="ava" data-initials="CG" data-color="#8b5cf6"></span>Conner Garcia</span>
+                                    <span class="lesson-duration">22 min</span>
+                                </button>
+
+                                <button class="lesson-row" type="button" data-subject="Psychology" data-grade="Beginner" data-topic="Public Speaking">
+                                    <span class="lesson-main">
+                                        <span class="lesson-title">03. Foundations of Public Speaking</span>
+                                        <span class="lesson-sub">Public Speaking and Leadership</span>
+                                    </span>
+                                    <span class="lesson-teacher"><span class="ava" data-initials="SG" data-color="#f0b429"></span>Saira Goodman</span>
+                                    <span class="lesson-duration">40 min</span>
+                                </button>
+
+                                <button class="lesson-row" type="button" data-subject="Computer Science" data-grade="Beginner" data-topic="Adobe Illustrator">
+                                    <span class="lesson-main">
+                                        <span class="lesson-title">05. Getting to know the tool Adobe Illustrator</span>
+                                        <span class="lesson-sub">Digital Illustration with Adobe Illustrator</span>
+                                    </span>
+                                    <span class="lesson-teacher"><span class="ava" data-initials="TW" data-color="#3aa0e0"></span>Tony Ware</span>
+                                    <span class="lesson-duration">1h 08 min</span>
+                                </button>
+
+                                <button class="lesson-row" type="button" data-subject="Psychology" data-grade="Beginner" data-topic="Audience Psychology">
+                                    <span class="lesson-main">
+                                        <span class="lesson-title">11. Understanding audience psychology</span>
+                                        <span class="lesson-sub">Public Speaking: Basic course</span>
+                                    </span>
+                                    <span class="lesson-teacher"><span class="ava" data-initials="MG" data-color="#e0607e"></span>Mya Guzman</span>
+                                    <span class="lesson-duration">26 min</span>
+                                </button>
+
+                                <button class="lesson-row" type="button" data-subject="Psychology" data-grade="Beginner" data-topic="Self Reflection">
+                                    <span class="lesson-main">
+                                        <span class="lesson-title">04. The importance of self reflection</span>
+                                        <span class="lesson-sub">Psychology of influence</span>
+                                    </span>
+                                    <span class="lesson-teacher"><span class="ava" data-initials="ZO" data-color="#2fb08a"></span>Zohaib Osborn</span>
+                                    <span class="lesson-duration">23 min</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <aside class="promo-card" data-subject="Computer Science" data-grade="Beginner" data-topic="Fundamentals of Big Data">
+                            <p class="promo-eyebrow">New course matching your interests</p>
+                            <span class="cat-pill cat-pill-yellow">Computer Science</span>
+                            <h2 class="promo-title">Microsoft Future Ready: Fundamentals of Big Data</h2>
+                            <p class="promo-note">They are already studying</p>
+                            <span class="ava-stack ava-stack-lg" data-count="4" data-extra="100"></span>
+                            <button class="btn-primary promo-btn" type="button" id="promo-btn">More details</button>
+                        </aside>
+                    </div>
+                </section>
+
+                <!-- ══ VIEW: Quiz Hub ════════════════════════════════════════ -->
+                <section class="view-panel" id="view-quiz">
+                    <div class="panel-card quiz-card">
+
+                        <div id="quiz-pre-start" class="quiz-pre-start">
+                            <h2>Start a new quiz</h2>
+                            <p class="muted">Pick a course from your dashboard, or type any topic below and we'll generate an adaptive quiz tuned to your current mastery.</p>
+
+                            <form id="quick-start-form" class="quick-form">
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label for="qs-subject">Subject</label>
+                                        <input type="text" id="qs-subject" placeholder="e.g. Biology" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="qs-grade">Grade level</label>
+                                        <input type="text" id="qs-grade" placeholder="e.g. 9" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="qs-topic">Topic</label>
+                                        <input type="text" id="qs-topic" placeholder="e.g. Photosynthesis" required>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group" style="flex:1 1 100%;">
+                                        <label for="qs-curriculum">Textbook / curriculum <span class="optional-badge">Optional</span></label>
+                                        <input type="text" id="qs-curriculum" placeholder="e.g. NCERT Class 12, HC Verma, CBSE">
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn-primary" id="btn-quick-start">
+                                    <span class="btn-text">Generate quiz</span>
+                                    <span class="btn-loader" style="display:none;"></span>
+                                </button>
+                            </form>
+
+                            <label class="voice-tutor-toggle" for="voice-tutor-checkbox">
+                                <input type="checkbox" id="voice-tutor-checkbox">
+                                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg>
+                                Voice Tutor Mode — questions read aloud, answer by speaking, live spoken explanations
+                            </label>
+
+                            <button class="btn-primary btn-start-now" id="btn-fetch-quiz">Start quiz now</button>
+                        </div>
+
+                        <div id="question-area" style="display:none;">
+                            <div class="quiz-header">
+                                <div class="quiz-meta">
+                                    <div class="mastery-ring" id="mastery-ring" role="img" aria-label="Current difficulty level: Medium">
+                                        <svg viewBox="0 0 100 100" class="ring-svg" aria-hidden="true">
+                                            <circle cx="50" cy="50" r="42" class="ring-bg"/>
+                                            <circle cx="50" cy="50" r="42" class="ring-fill" id="ring-fill"/>
+                                        </svg>
+                                        <div class="ring-label" id="ring-label" aria-hidden="true">Medium</div>
+                                    </div>
+                                    <div class="quiz-stats">
+                                        <div class="stat" id="stat-correct">
+                                            <span class="stat-val">0</span>
+                                            <span class="stat-label">Correct</span>
+                                        </div>
+                                        <div class="stat" id="stat-wrong">
+                                            <span class="stat-val">0</span>
+                                            <span class="stat-label">Wrong</span>
+                                        </div>
+                                        <div class="stat" id="stat-hints">
+                                            <span class="stat-val">0</span>
+                                            <span class="stat-label">Hints</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="quiz-progress">
+                                    <div class="progress-bar">
+                                        <div class="progress-fill" id="progress-fill"></div>
+                                    </div>
+                                    <span class="progress-text" id="progress-text">0 / 0</span>
+                                </div>
+                            </div>
+
+                            <div class="question-card" id="question-card">
+                                <div class="q-type-badge" id="q-type-badge">MCQ</div>
+                                <div class="q-difficulty" id="q-difficulty">
+                                    <span class="diff-dot" aria-hidden="true"></span>
+                                    <span class="diff-text">medium</span>
+                                </div>
+                                <h2 class="q-text" id="q-text" tabindex="-1" aria-live="polite"></h2>
+
+                                <div class="options-grid" id="options-grid" role="group" aria-label="Answer options"></div>
+
+                                <div class="fill-blank-input" id="fill-input-area" style="display:none;">
+                                    <label for="fill-answer" class="visually-hidden">Your answer</label>
+                                    <input type="text" id="fill-answer" placeholder="Type your answer...">
+                                </div>
+
+                                <div class="hint-section">
+                                    <button class="btn-hint" id="btn-read-aloud" type="button" aria-label="Read question and options aloud">
+                                        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-volume"/></svg>
+                                        Read aloud
+                                    </button>
+                                    <button class="btn-hint" id="btn-hint" type="button">
+                                        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bulb"/></svg>
+                                        Need a hint?
+                                    </button>
+                                    <button class="btn-hint" id="btn-voice-answer" type="button" style="display:none;" aria-label="Answer by speaking">
+                                        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg>
+                                        <span id="btn-voice-answer-label">Answer by voice</span>
+                                    </button>
+                                    <div class="hint-content" id="hint-content" style="display:none;" aria-live="polite">
+                                        <p id="hint-text"></p>
+                                    </div>
+                                    <div class="voice-transcript" id="voice-transcript" style="display:none;" aria-live="polite"></div>
+                                </div>
+
+                                <button class="btn-primary btn-submit-answer" id="btn-submit-answer" disabled>
+                                    Submit answer
+                                </button>
+                            </div>
+
+                            <div class="feedback-overlay" id="feedback-overlay" style="display:none;" role="alertdialog" aria-live="assertive" aria-labelledby="feedback-title" aria-modal="true">
+                                <div class="feedback-card" id="feedback-card">
+                                    <div class="feedback-icon" id="feedback-icon" aria-hidden="true"></div>
+                                    <h3 class="feedback-title" id="feedback-title"></h3>
+                                    <p class="feedback-answer" id="feedback-answer"></p>
+                                    <p class="feedback-explanation" id="feedback-explanation"></p>
+                                    <p class="feedback-streak" id="feedback-streak"></p>
+                                    <button class="btn-primary" id="btn-next">Next question</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ══ VIEW: Progress / Results ══════════════════════════════ -->
+                <section class="view-panel" id="view-history">
+                    <div class="panel-card results-card">
+                        <div class="card-header">
+                            <h1>Quiz complete</h1>
+                            <p class="subtitle" id="results-subtitle"></p>
+                        </div>
+                        <div class="results-grid">
+                            <div class="result-item result-score">
+                                <div class="result-circle" id="result-circle">
+                                    <svg viewBox="0 0 100 100">
+                                        <circle cx="50" cy="50" r="42" class="ring-bg"/>
+                                        <circle cx="50" cy="50" r="42" class="ring-fill result-ring-fill" id="result-ring-fill"/>
+                                    </svg>
+                                    <div class="result-percent" id="result-percent">0%</div>
+                                </div>
+                                <p>Score</p>
+                            </div>
+                            <div class="result-item">
+                                <div class="result-big" id="result-correct">0</div>
+                                <p>Correct</p>
+                            </div>
+                            <div class="result-item">
+                                <div class="result-big" id="result-wrong">0</div>
+                                <p>Incorrect</p>
+                            </div>
+                            <div class="result-item">
+                                <div class="result-big" id="result-hints">0</div>
+                                <p>Hints used</p>
+                            </div>
+                        </div>
+                        <div class="final-mastery" id="final-mastery"></div>
+
+                        <div class="analytics-section" id="analytics-section" style="display:none;">
+                            <h2 class="analytics-title">
+                                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chart"/></svg>
+                                Performance analytics
+                            </h2>
+                            <div class="difficulty-breakdown" id="difficulty-breakdown">
+                                <h3>Accuracy by difficulty</h3>
+                                <div class="diff-bars" id="diff-bars"></div>
+                            </div>
+                            <div class="quiz-history" id="quiz-history">
+                                <h3>Recent answers</h3>
+                                <div class="history-list" id="history-list"></div>
+                            </div>
+                        </div>
+
+                        <div class="results-actions">
+                            <button class="btn-primary" id="btn-restart">Take another quiz</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ══ VIEW: Import Material ═════════════════════════════════ -->
+                <section class="view-panel" id="view-study">
+                    <div class="panel-card upload-card mb-4">
+                        <div class="card-header">
+                            <h1>Import material <span class="optional-badge">Optional</span></h1>
+                            <p class="subtitle">Have specific course material? Upload a PDF to ground questions in it. Otherwise, start any topic from the Quiz Hub.</p>
+                        </div>
+                        <form id="upload-form" class="upload-form">
+                            <div class="drop-zone" id="drop-zone" role="button" tabindex="0"
+                                 aria-label="Upload a PDF: drag and drop, or press Enter to browse files">
+                                <svg class="ic drop-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-upload"/></svg>
+                                <p class="drop-text">Drag &amp; drop your PDF here</p>
+                                <p class="drop-sub">or click to browse</p>
+                                <input type="file" id="file-input" accept=".pdf" hidden aria-label="Choose PDF file">
+                                <div class="file-preview" id="file-preview" style="display:none;">
+                                    <span class="file-name" id="file-name"></span>
+                                    <button type="button" class="btn-remove" id="btn-remove" aria-label="Remove selected file">
+                                        <svg class="ic" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="subject">Subject</label>
+                                    <input type="text" id="subject" placeholder="e.g. History" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="grade">Grade level</label>
+                                    <input type="text" id="grade" placeholder="e.g. 10" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="topic">Topic</label>
+                                    <input type="text" id="topic" placeholder="e.g. World War II" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn-primary" id="btn-upload">
+                                <span class="btn-text">Upload &amp; process</span>
+                                <span class="btn-loader" style="display:none;"></span>
+                            </button>
+                        </form>
+                        <div class="upload-result" id="upload-result" style="display:none;"></div>
+                    </div>
+
+                    <div class="panel-card" id="generate-section" style="display:none;">
+                        <div class="card-header">
+                            <h2>Generate questions</h2>
+                            <p class="subtitle">AI is ready to create MCQ, True/False, and Fill-in-the-blank questions.</p>
+                        </div>
+                        <div class="source-info" id="source-info"></div>
+                        <button class="btn-primary btn-generate" id="btn-generate">
+                            <span class="btn-text">Generate with AI</span>
+                            <span class="btn-loader" style="display:none;"></span>
+                        </button>
+                        <div class="questions-preview" id="questions-preview"></div>
+                        <div class="gen-actions" id="gen-actions" style="display:none;">
+                            <button class="btn-primary" id="btn-start-quiz">Go to Quiz Hub</button>
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+    <div id="toast-container" aria-hidden="false"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>

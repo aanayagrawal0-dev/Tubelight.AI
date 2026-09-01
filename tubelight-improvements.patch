@@ -1,0 +1,1034 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..f20b5d3
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,28 @@
++# Secrets — never commit
++.env
++*.env
++!.env.example
++
++# Python
++__pycache__/
++*.py[cod]
++*.egg-info/
++.pytest_cache/
++
++# Virtual environments
++.venv/
++venv/
++env/
++
++# Database (local dev data — don't ship a stateful DB in the repo)
++*.db
++*.sqlite3
++
++# Editors / OS
++.vscode/
++.idea/
++.DS_Store
++Thumbs.db
++
++# Node (if a frontend build step is added later)
++node_modules/
+diff --git a/README.md b/README.md
+index fa4be84..ab9b4ef 100644
+--- a/README.md
++++ b/README.md
+@@ -21,15 +21,41 @@ Tubelight is an AI-powered educational platform that transforms uploaded course
+ **Backend:**
+ - **Python / FastAPI**: High-performance async REST API.
+ - **SQLAlchemy / SQLite**: Relational data persistence with strict foreign key mapping.
+-- **PyPDF2**: Document parsing.
++- **PyMuPDF**: Document parsing.
+ - **Groq API**: Lightning-fast LLM inference engine.
+ 
+ **Frontend:**
+ - **HTML5 / CSS3 / JavaScript (Vanilla)**: No heavy frameworks.
+ - **Chart.js**: Client-side data visualization.
+ 
++### Accessibility ♿
++- Full keyboard navigation with visible focus states, skip-to-content link, and ARIA landmarks/labels throughout.
++- Live regions announce quiz feedback and mastery-level changes to screen readers as they happen.
++- **Read Aloud**: questions and options can be spoken aloud via the browser's built-in text-to-speech — no external service required.
++- Respects `prefers-reduced-motion` (disables background particles/confetti) for users sensitive to motion.
++
+ ---
+ 
++## ⚙️ Setup
++
++**Backend**
++```bash
++cd backend
++python -m venv .venv
++source .venv/bin/activate   # Windows: .venv\Scripts\activate
++pip install -r requirements.txt
++cp .env.example .env        # then fill in your own GROQ_API_KEY
++python run.py
++```
++
++**Frontend**
++```bash
++cd frontend
++python -m http.server 5500  # or any static file server
++```
++Open `http://localhost:5500`. By default the frontend talks to the backend at `http://localhost:8000/api`; when deployed, set `window.TUBELIGHT_API_BASE` (see `frontend/index.html`) to your deployed backend's URL before `app.js` loads.
++
++> **Security note:** never commit your real `.env`. Get a Groq key at [console.groq.com](https://console.groq.com/keys). If a key is ever exposed (e.g. pushed to a public repo), revoke it immediately from the Groq console and generate a new one.
+ 
+ ---
+ 
+diff --git a/backend/.env b/backend/.env
+deleted file mode 100644
+index 165c589..0000000
+--- a/backend/.env
++++ /dev/null
+@@ -1,5 +0,0 @@
+-GROQ_API_KEY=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
+-DATABASE_URL=sqlite:///./peblo.db
+-LLM_MODEL=llama-3.3-70b-versatile
+-LLM_TEMPERATURE=0.2
+-
+diff --git a/backend/.env.example b/backend/.env.example
+new file mode 100644
+index 0000000..92e78b0
+--- /dev/null
++++ b/backend/.env.example
+@@ -0,0 +1,4 @@
++GROQ_API_KEY=your_groq_api_key_here
++DATABASE_URL=sqlite:///./tubelight.db
++LLM_MODEL=llama-3.3-70b-versatile
++LLM_TEMPERATURE=0.2
+diff --git a/backend/app/config.py b/backend/app/config.py
+index 5d04339..2a84463 100644
+--- a/backend/app/config.py
++++ b/backend/app/config.py
+@@ -5,9 +5,9 @@ from functools import lru_cache
+ 
+ 
+ class Settings(BaseSettings):
+-    """Central configuration for the Peblo AI backend."""
++    """Central configuration for the Tubelight backend."""
+ 
+-    database_url: str = "sqlite:///./peblo.db"
++    database_url: str = "sqlite:///./tubelight.db"
+     groq_api_key: str = ""
+     llm_model: str = "llama-3.3-70b-versatile"
+     llm_temperature: float = 0.2
+diff --git a/backend/app/main.py b/backend/app/main.py
+index dd8b842..3d1ef17 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -1,4 +1,4 @@
+-"""Peblo AI — FastAPI application entry point."""
++"""Tubelight — FastAPI application entry point."""
+ 
+ import logging
+ from fastapi import FastAPI
+@@ -17,7 +17,7 @@ logging.basicConfig(
+ Base.metadata.create_all(bind=engine)
+ 
+ app = FastAPI(
+-    title="Peblo AI — Adaptive Quiz Engine",
++    title="Tubelight — Adaptive Quiz Engine",
+     description=(
+         "Backend prototype for adaptive educational assessments. "
+         "Ingest PDFs, generate questions via LLM, and serve adaptive quizzes "
+@@ -48,6 +48,6 @@ def health_check():
+     """Health check endpoint."""
+     return {
+         "status": "healthy",
+-        "service": "Peblo AI — Adaptive Quiz Engine",
++        "service": "Tubelight — Adaptive Quiz Engine",
+         "version": "1.0.0",
+     }
+diff --git a/backend/app/models.py b/backend/app/models.py
+index 3ea1cdf..88b9ae0 100644
+--- a/backend/app/models.py
++++ b/backend/app/models.py
+@@ -1,4 +1,4 @@
+-"""SQLAlchemy ORM models — the full data model for Peblo AI."""
++"""SQLAlchemy ORM models — the full data model for Tubelight."""
+ 
+ from datetime import datetime, timezone
+ from sqlalchemy import (
+diff --git a/backend/app/routers/quiz.py b/backend/app/routers/quiz.py
+index e90ea54..1cd8ece 100644
+--- a/backend/app/routers/quiz.py
++++ b/backend/app/routers/quiz.py
+@@ -13,9 +13,23 @@ from app.database import get_db
+ from app.models import Student, Question, Answer
+ from app.schemas import AnswerSubmit, AnswerResult, QuizResponse, QuizQuestionOut
+ from app.services.adaptive import select_questions_adaptive, update_mastery_after_answer
++from app.config import get_settings
+ 
+ logger = logging.getLogger(__name__)
+ router = APIRouter(tags=["Quiz"])
++settings = get_settings()
++
++
++def _level_direction(previous_level: str, new_level: str) -> str | None:
++    """Return 'up', 'down', or None for the adaptive engine's decision this turn."""
++    ladder = ["easy", "medium", "hard"]
++    if previous_level not in ladder or new_level not in ladder:
++        return None
++    if ladder.index(new_level) > ladder.index(previous_level):
++        return "up"
++    if ladder.index(new_level) < ladder.index(previous_level):
++        return "down"
++    return None
+ 
+ 
+ @router.get("/quiz", response_model=QuizResponse)
+@@ -102,7 +116,7 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
+         is_correct = existing.is_correct
+ 
+         # Update mastery
+-        mastery = update_mastery_after_answer(
++        mastery, previous_level = update_mastery_after_answer(
+             db=db,
+             student_id=data.student_id,
+             question=question,
+@@ -110,23 +124,34 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
+             hint_used=data.hint_used,
+         )
+         db.commit()
++        direction = _level_direction(previous_level, mastery.current_level)
+ 
+         if is_correct:
+             if data.hint_used:
+                 streak_info = "Correct, but hint was used — streak not advanced."
++            elif direction == "up":
++                streak_info = f"Correct! Leveled up to {mastery.current_level.upper()}."
+             else:
+-                streak_info = f"Correct! Streak: {mastery.correct_streak}/{3} to level up."
++                streak_info = f"Correct! Streak: {mastery.correct_streak}/{settings.streak_to_upgrade} to level up."
+         else:
+             if data.hint_used:
+-                streak_info = "Incorrect with hint — difficulty adjusted down."
++                streak_info = (
++                    f"Incorrect with hint — dropped to {mastery.current_level.upper()}."
++                    if direction == "down"
++                    else f"Incorrect with hint — already at {mastery.current_level.upper()}, the lowest level."
++                )
++            elif direction == "down":
++                streak_info = f"Incorrect. Dropped to {mastery.current_level.upper()}."
+             else:
+-                streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{2} before level down."
++                streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{settings.streak_to_downgrade} before level down."
+ 
+         return AnswerResult(
+             is_correct=is_correct,
+             correct_answer=question.answer,
+             explanation=question.explanation,
+             new_mastery_level=mastery.current_level,
++            previous_mastery_level=previous_level,
++            level_direction=direction,
+             streak_info=streak_info,
+         )
+ 
+@@ -147,7 +172,7 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
+     db.add(answer)
+ 
+     # 2. Update mastery (same transaction)
+-    mastery = update_mastery_after_answer(
++    mastery, previous_level = update_mastery_after_answer(
+         db=db,
+         student_id=data.student_id,
+         question=question,
+@@ -159,22 +184,30 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
+     db.commit()
+     # ── ATOMIC TRANSACTION END ──────────────────────────────────────────
+ 
++    direction = _level_direction(previous_level, mastery.current_level)
++
+     # Build streak info message
+     if is_correct:
+         if data.hint_used:
+             streak_info = "Correct, but hint was used — streak not advanced."
++        elif direction == "up":
++            streak_info = f"Correct! Leveled up to {mastery.current_level.upper()}."
+         else:
+-            streak_info = f"Correct! Streak: {mastery.correct_streak}/{3} to level up."
++            streak_info = f"Correct! Streak: {mastery.correct_streak}/{settings.streak_to_upgrade} to level up."
+     else:
+         if data.hint_used:
+-            streak_info = "Incorrect with hint — difficulty adjusted down."
++            streak_info = f"Incorrect with hint — dropped to {mastery.current_level.upper()}."
++        elif direction == "down":
++            streak_info = f"Incorrect. Dropped to {mastery.current_level.upper()}."
+         else:
+-            streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{2} before level down."
++            streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{settings.streak_to_downgrade} before level down."
+ 
+     return AnswerResult(
+         is_correct=is_correct,
+         correct_answer=question.answer,
+         explanation=question.explanation,
+         new_mastery_level=mastery.current_level,
++        previous_mastery_level=previous_level,
++        level_direction=direction,
+         streak_info=streak_info,
+     )
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index d8e4e7d..6f11cc7 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -113,6 +113,10 @@ class AnswerResult(BaseModel):
+     explanation: Optional[str] = None
+     new_mastery_level: str
+     streak_info: str
++    # Surfaces the adaptive engine's decision explicitly so the UI can
++    # call it out (e.g. a "Level Up!" banner) instead of burying it in text.
++    previous_mastery_level: str
++    level_direction: Optional[str] = None  # "up" | "down" | None
+ 
+ 
+ class QuizResponse(BaseModel):
+diff --git a/backend/app/services/adaptive.py b/backend/app/services/adaptive.py
+index c763399..56c9929 100644
+--- a/backend/app/services/adaptive.py
++++ b/backend/app/services/adaptive.py
+@@ -179,7 +179,7 @@ def update_mastery_after_answer(
+     question: Question,
+     is_correct: bool,
+     hint_used: bool,
+-) -> StudentTopicMastery:
++) -> tuple[StudentTopicMastery, str]:
+     """
+     Update a student's mastery level after answering a question.
+ 
+@@ -191,6 +191,11 @@ def update_mastery_after_answer(
+     - correct + hint used → half streak point (streak += 0, but still counts as correct)
+     - incorrect + no hint → normal streak penalty
+     - incorrect + hint used → double penalty (immediate downgrade attempt)
++
++    Returns:
++        tuple of (mastery, previous_level) — previous_level is the
++        difficulty the student was AT before this answer was processed,
++        so callers can tell whether the adaptive engine just changed it.
+     """
+     # Get topic/subject from the question's source
+     from app.models import Chunk, Source
+@@ -198,6 +203,7 @@ def update_mastery_after_answer(
+     source = db.query(Source).filter(Source.id == chunk.source_id).first()
+ 
+     mastery = get_or_create_mastery(db, student_id, source.topic, source.subject)
++    previous_level = mastery.current_level
+ 
+     # Update totals
+     mastery.total_attempted += 1
+@@ -237,7 +243,7 @@ def update_mastery_after_answer(
+                 _downgrade_difficulty(mastery)
+                 mastery.incorrect_streak = 0
+ 
+-    return mastery
++    return mastery, previous_level
+ 
+ 
+ def _upgrade_difficulty(mastery: StudentTopicMastery) -> None:
+diff --git a/backend/app/services/llm_service.py b/backend/app/services/llm_service.py
+index d99a906..b703fea 100644
+--- a/backend/app/services/llm_service.py
++++ b/backend/app/services/llm_service.py
+@@ -29,7 +29,7 @@ def build_prompt(
+ ) -> str:
+     """Build the question-generation prompt with adaptive hint instruction."""
+     return f"""### ROLE
+-You are an expert Educational Content Designer for Peblo AI. Your task is to transform raw educational text into high-quality, structured assessment questions.
++You are an expert Educational Content Designer for Tubelight. Your task is to transform raw educational text into high-quality, structured assessment questions.
+ 
+ ### INPUT DATA
+ - SOURCE_ID: {source_id}
+diff --git a/backend/peblo.db b/backend/peblo.db
+deleted file mode 100644
+index 2e216e5..0000000
+Binary files a/backend/peblo.db and /dev/null differ
+diff --git a/backend/run.py b/backend/run.py
+index 7a27dac..189824f 100644
+--- a/backend/run.py
++++ b/backend/run.py
+@@ -1,4 +1,4 @@
+-"""Run the Peblo AI backend server."""
++"""Run the Tubelight backend server."""
+ 
+ import uvicorn
+ 
+diff --git a/frontend/app.js b/frontend/app.js
+index fff1dad..5874d35 100644
+--- a/frontend/app.js
++++ b/frontend/app.js
+@@ -1,9 +1,11 @@
+ /* ──────────────────────────────────────────────────────────────────────────
+-   Peblo AI — Frontend Application Logic
++   Tubelight — Frontend Application Logic
+    Handles: Upload → Generate → Quiz → Results flow
+    ────────────────────────────────────────────────────────────────────────── */
+ 
+-const API = "http://localhost:8000/api";
++// Set window.TUBELIGHT_API_BASE (e.g. in index.html, before this script loads)
++// to point at a deployed backend. Falls back to localhost for local dev.
++const API = window.TUBELIGHT_API_BASE || "http://localhost:8000/api";
+ 
+ // ── State ─────────────────────────────────────────────────────────────────
+ const state = {
+@@ -37,6 +39,7 @@ document.addEventListener("DOMContentLoaded", async () => {
+     initFetchQuizBtn();
+     initStudentEntry();
+     initHintBtn();
++    initReadAloudBtn();
+     initSubmitAnswer();
+     initNextBtn();
+     initRestartBtn();
+@@ -45,16 +48,95 @@ document.addEventListener("DOMContentLoaded", async () => {
+     await checkPersistentSession();
+ });
+ 
++// ── Accessibility helpers ────────────────────────────────────────────────
++function prefersReducedMotion() {
++    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
++}
++
++// Announce a message to screen-reader users via the aria-live region
++// without needing a visible toast.
++function announce(message) {
++    const region = document.getElementById("sr-announcer");
++    if (!region) return;
++    region.textContent = "";
++    // Re-set on next tick so repeated identical messages still fire an announcement
++    setTimeout(() => { region.textContent = message; }, 50);
++}
++
++// Non-blocking toast notification (replaces alert()). Also announces
++// the message to screen readers via the same live region.
++function showToast(message, type = "info") {
++    const container = document.getElementById("toast-container");
++    if (!container) { announce(message); return; }
++
++    const toast = document.createElement("div");
++    toast.className = `toast ${type}`;
++    toast.setAttribute("role", type === "error" ? "alert" : "status");
++    toast.innerHTML = `
++        <span>${escapeHtml(message)}</span>
++        <button class="toast-close" aria-label="Dismiss notification">✕</button>
++    `;
++    toast.querySelector(".toast-close").addEventListener("click", () => toast.remove());
++    container.appendChild(toast);
++
++    announce(message);
++
++    setTimeout(() => toast.remove(), 6000);
++}
++
++// Read text aloud using the browser's built-in speech synthesis.
++// No external API/service required — works fully offline.
++function speak(text) {
++    if (!("speechSynthesis" in window) || !text) {
++        showToast("Read Aloud isn't supported in this browser.", "error");
++        return;
++    }
++    window.speechSynthesis.cancel(); // stop anything currently speaking
++    const utterance = new SpeechSynthesisUtterance(text);
++    utterance.rate = 0.95;
++    window.speechSynthesis.speak(utterance);
++}
++
++function initReadAloudBtn() {
++    const btn = document.getElementById("btn-read-aloud");
++    if (!btn) return;
++
++    btn.addEventListener("click", () => {
++        const q = state.quizQuestions[state.currentQuestionIdx];
++        if (!q) return;
++
++        if (window.speechSynthesis.speaking) {
++            window.speechSynthesis.cancel();
++            btn.classList.remove("speaking");
++            return;
++        }
++
++        let toSpeak = q.question;
++        if (q.options && q.options.length) {
++            const letters = ["A", "B", "C", "D"];
++            toSpeak += ". Options: " + q.options.map((o, i) => `${letters[i]}, ${o}`).join(". ");
++        }
++
++        btn.classList.add("speaking");
++        const utterance = new SpeechSynthesisUtterance(toSpeak);
++        utterance.rate = 0.95;
++        utterance.onend = () => btn.classList.remove("speaking");
++        utterance.onerror = () => btn.classList.remove("speaking");
++        window.speechSynthesis.cancel();
++        window.speechSynthesis.speak(utterance);
++    });
++}
++
+ // ── Persistent Session ────────────────────────────────────────────────────
+ async function checkPersistentSession() {
+-    const storedId = localStorage.getItem("peblo_student_id");
++    const storedId = localStorage.getItem("tubelight_student_id");
+     if (!storedId) return;
+ 
+     try {
+         const resp = await fetch(`${API}/students/${storedId}/dashboard`);
+         if (!resp.ok) {
+             // Invalid or deleted session
+-            localStorage.removeItem("peblo_student_id");
++            localStorage.removeItem("tubelight_student_id");
+             return;
+         }
+ 
+@@ -103,7 +185,7 @@ async function checkPersistentSession() {
+             `;
+             
+             document.getElementById("btn-logout").addEventListener("click", () => {
+-                localStorage.removeItem("peblo_student_id");
++                localStorage.removeItem("tubelight_student_id");
+                 window.location.reload();
+             });
+ 
+@@ -218,6 +300,7 @@ function initDashboardCharts(masteries) {
+ 
+ // ── Background Particles ──────────────────────────────────────────────────
+ function initParticles() {
++    if (prefersReducedMotion()) return; // skip decorative motion entirely
+     const container = document.getElementById("particles");
+     const colors = ["#6366f1", "#8b5cf6", "#a78bfa", "#10b981", "#f59e0b"];
+     for (let i = 0; i < 30; i++) {
+@@ -249,7 +332,13 @@ function showView(viewName) {
+     
+     // Update sidebar buttons
+     document.querySelectorAll(".sidebar-btn").forEach((btn) => {
+-        btn.classList.toggle("active", btn.dataset.view === viewName);
++        const isActive = btn.dataset.view === viewName;
++        btn.classList.toggle("active", isActive);
++        if (isActive) {
++            btn.setAttribute("aria-current", "page");
++        } else {
++            btn.removeAttribute("aria-current");
++        }
+     });
+ 
+     // Update panels
+@@ -260,6 +349,11 @@ function showView(viewName) {
+             panel.classList.remove("active");
+         }
+     });
++
++    // Move focus to the main content region so keyboard/screen-reader users
++    // land on the new view instead of staying on the sidebar button.
++    const main = document.getElementById("main-content");
++    if (main) main.focus({ preventScroll: false });
+ }
+ 
+ // ── Drop Zone ─────────────────────────────────────────────────────────────
+@@ -272,6 +366,15 @@ function initDropZone() {
+ 
+     zone.addEventListener("click", () => input.click());
+ 
++    // Keyboard support: role="button" divs don't get native Enter/Space
++    // activation, so wire it up explicitly.
++    zone.addEventListener("keydown", (e) => {
++        if (e.key === "Enter" || e.key === " ") {
++            e.preventDefault();
++            input.click();
++        }
++    });
++
+     zone.addEventListener("dragover", (e) => {
+         e.preventDefault();
+         zone.classList.add("drag-over");
+@@ -311,7 +414,7 @@ function initUploadForm() {
+         e.preventDefault();
+         const fileInput = document.getElementById("file-input");
+         if (!fileInput.files.length) {
+-            alert("Please select a PDF file.");
++            showToast("Please select a PDF file.", "error");
+             return;
+         }
+ 
+@@ -349,7 +452,7 @@ function initUploadForm() {
+             // Auto-scroll to generate section
+             document.getElementById("generate-section").scrollIntoView({ behavior: 'smooth' });
+         } catch (err) {
+-            alert("Error: " + err.message);
++            showToast("Error: " + err.message, "error");
+         } finally {
+             setLoading(btn, false);
+         }
+@@ -372,7 +475,7 @@ function initGenerateBtn() {
+     const btn = document.getElementById("btn-generate");
+     btn.addEventListener("click", async () => {
+         if (!state.sourceId) {
+-            alert("Please upload a PDF first.");
++            showToast("Please upload a PDF first.", "error");
+             return;
+         }
+ 
+@@ -389,7 +492,7 @@ function initGenerateBtn() {
+             renderQuestionsPreview(questions);
+             document.getElementById("gen-actions").style.display = "block";
+         } catch (err) {
+-            alert("Error: " + err.message);
++            showToast("Error: " + err.message, "error");
+         } finally {
+             setLoading(btn, false);
+         }
+@@ -423,12 +526,12 @@ function initFetchQuizBtn() {
+     if(preStartBtn) {
+         preStartBtn.addEventListener("click", async () => {
+             if (!state.studentId) {
+-                alert("Please login via Dashboard first, or wait for student info.");
++                showToast("Please login via Dashboard first, or wait for student info.", "error");
+                 showView("dashboard");
+                 return;
+             }
+             if (!state.sourceInfo) {
+-                alert("Please upload and generate a study topic first.");
++                showToast("Please upload and generate a study topic first.", "error");
+                 showView("study");
+                 return;
+             }
+@@ -442,7 +545,7 @@ function initFetchQuizBtn() {
+                 document.getElementById("question-area").style.display = "block";
+                 showQuestion();
+             } catch (err) {
+-                alert("Error: " + err.message);
++                showToast("Error: " + err.message, "error");
+             } finally {
+                 btn.textContent = "Start Quiz Now";
+             }
+@@ -464,7 +567,7 @@ function initStudentEntry() {
+                 document.getElementById("question-area").style.display = "block";
+                 showQuestion();
+             } catch (err) {
+-                alert("Error: " + err.message);
++                showToast("Error: " + err.message, "error");
+             } finally {
+                 setLoading(btn, false);
+             }
+@@ -473,7 +576,7 @@ function initStudentEntry() {
+ 
+         const name = document.getElementById("student-name").value.trim();
+         if (!name) {
+-            alert("Please enter your name.");
++            showToast("Please enter your name.", "error");
+             setLoading(btn, false);
+             return;
+         }
+@@ -491,7 +594,7 @@ function initStudentEntry() {
+             state.studentName = student.name;
+ 
+             // Persist session
+-            localStorage.setItem("peblo_student_id", student.id);
++            localStorage.setItem("tubelight_student_id", student.id);
+ 
+             // Fetch dashboard data
+             await checkPersistentSession();
+@@ -503,7 +606,7 @@ function initStudentEntry() {
+                 showView("quiz");
+             }
+         } catch (err) {
+-            alert("Error: " + err.message);
++            showToast("Error: " + err.message, "error");
+         }
+     });
+ }
+@@ -666,7 +769,7 @@ function initSubmitAnswer() {
+             const result = await resp.json();
+             showFeedback(result, q);
+         } catch (err) {
+-            alert("Error: " + err.message);
++            showToast("Error: " + err.message, "error");
+             btn.disabled = false;
+         }
+     });
+@@ -706,9 +809,35 @@ function showFeedback(result, question) {
+     state.masteryLevel = result.new_mastery_level;
+     updateMasteryRing(result.new_mastery_level);
+ 
++    // Make the adaptive engine's decision visible — this is the product's
++    // core differentiator, so a level change gets its own explicit moment
++    // instead of being buried in the streak text.
++    if (result.level_direction === "up" || result.level_direction === "down") {
++        showLevelBanner(result.level_direction, result.new_mastery_level);
++    }
++
+     overlay.style.display = "flex";
+ }
+ 
++// ── Level Change Banner ──────────────────────────────────────────────────
++function showLevelBanner(direction, newLevel) {
++    const existing = document.querySelector(".level-banner");
++    if (existing) existing.remove();
++
++    const banner = document.createElement("div");
++    banner.className = `level-banner ${direction}`;
++    const icon = direction === "up" ? "🔥" : "🧭";
++    const message = direction === "up"
++        ? `Leveled up to ${newLevel.toUpperCase()}!`
++        : `Difficulty adjusted down to ${newLevel.toUpperCase()}`;
++
++    banner.innerHTML = `<span aria-hidden="true">${icon}</span><span>${escapeHtml(message)}</span>`;
++    document.body.appendChild(banner);
++    announce(message);
++
++    setTimeout(() => banner.remove(), 2600);
++}
++
+ // ── Next Question ─────────────────────────────────────────────────────────
+ function initNextBtn() {
+     document.getElementById("btn-next").addEventListener("click", () => {
+@@ -800,6 +929,9 @@ function updateMasteryRing(level) {
+ 
+     document.getElementById("ring-label").textContent = level;
+ 
++    const masteryRing = document.getElementById("mastery-ring");
++    if (masteryRing) masteryRing.setAttribute("aria-label", `Current difficulty level: ${level}`);
++
+     // Color the ring based on level
+     const colors = { easy: "#10b981", medium: "#f59e0b", hard: "#ef4444" };
+     ring.style.stroke = colors[level] || "#6366f1";
+@@ -826,6 +958,7 @@ function bumpStat(statId, value) {
+ 
+ // ── Confetti ──────────────────────────────────────────────────────────────
+ function fireConfetti() {
++    if (prefersReducedMotion()) return; // skip decorative motion entirely
+     const canvas = document.getElementById("confetti-canvas");
+     const ctx = canvas.getContext("2d");
+     canvas.width = window.innerWidth;
+diff --git a/frontend/index.html b/frontend/index.html
+index 0018eb7..13b9bdb 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -8,35 +8,44 @@
+     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+     <link rel="stylesheet" href="styles.css">
++    <script>
++        // Point this at your deployed backend when hosting the live demo.
++        // Left unset, app.js falls back to http://localhost:8000/api for local dev.
++        // window.TUBELIGHT_API_BASE = "https://your-backend.example.com/api";
++    </script>
+ </head>
+ <body>
++    <a href="#main-content" class="skip-link">Skip to main content</a>
+     <div class="app-container">
+         <!-- ── Sidebar ────────────────────────────────────────────────── -->
+-        <aside class="sidebar">
+-            <div class="nav-brand">
++        <aside class="sidebar" aria-label="Main navigation">
++            <div class="nav-brand" aria-hidden="true">
+                 <div class="brand-icon">💡</div>
+                 <span class="brand-text">Tubelight</span>
+             </div>
+-            <nav class="sidebar-nav">
+-                <button class="sidebar-btn" data-view="dashboard" id="nav-dashboard">
+-                    <span class="icon">🏠</span> Home / Dashboard
++            <nav class="sidebar-nav" role="navigation" aria-label="Sections">
++                <button class="sidebar-btn active" data-view="dashboard" id="nav-dashboard" aria-current="page">
++                    <span class="icon" aria-hidden="true">🏠</span> Home / Dashboard
+                 </button>
+                 <button class="sidebar-btn" data-view="study" id="nav-study">
+-                    <span class="icon">📚</span> Study Center
++                    <span class="icon" aria-hidden="true">📚</span> Study Center
+                 </button>
+                 <button class="sidebar-btn" data-view="quiz" id="nav-quiz">
+-                    <span class="icon">🎯</span> Quiz Hub
++                    <span class="icon" aria-hidden="true">🎯</span> Quiz Hub
+                 </button>
+                 <button class="sidebar-btn" data-view="history" id="nav-history">
+-                    <span class="icon">📊</span> History
++                    <span class="icon" aria-hidden="true">📊</span> History
+                 </button>
+             </nav>
+         </aside>
+ 
+         <!-- ── Main Content Area ──────────────────────────────────────── -->
+-        <main class="main-content">
+-            <!-- Animated background particles (scoped to main content) -->
+-            <div class="bg-particles" id="particles"></div>
++        <main class="main-content" id="main-content" role="main" tabindex="-1">
++            <!-- Animated background particles (scoped to main content, decorative) -->
++            <div class="bg-particles" id="particles" aria-hidden="true"></div>
++
++            <!-- Live region for screen-reader announcements (toasts, mastery changes) -->
++            <div id="sr-announcer" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+ 
+             <div class="views-container">
+ 
+@@ -51,9 +60,10 @@
+                         <!-- Login / Welcome UI -->
+                         <div id="student-login-ui">
+                             <div class="student-entry">
+-                                <h2>Who's taking the quiz?</h2>
++                                <h2 id="student-entry-heading">Who's taking the quiz?</h2>
+                                 <div class="form-group" id="student-name-group">
+-                                    <input type="text" id="student-name" placeholder="Enter your name" required>
++                                    <label for="student-name" class="visually-hidden">Your name</label>
++                                    <input type="text" id="student-name" placeholder="Enter your name" aria-describedby="student-entry-heading" required>
+                                 </div>
+                                 <button class="btn-primary" id="btn-start-session">Login / Start</button>
+                             </div>
+@@ -73,14 +83,15 @@
+                             <p class="subtitle">Upload your course material to generate adaptive quizzes.</p>
+                         </div>
+                         <form id="upload-form" class="upload-form">
+-                            <div class="drop-zone" id="drop-zone">
+-                                <div class="drop-icon">📄</div>
++                            <div class="drop-zone" id="drop-zone" role="button" tabindex="0"
++                                 aria-label="Upload a PDF: drag and drop, or press Enter to browse files">
++                                <div class="drop-icon" aria-hidden="true">📄</div>
+                                 <p class="drop-text">Drag & Drop your PDF here</p>
+                                 <p class="drop-sub">or click to browse</p>
+-                                <input type="file" id="file-input" accept=".pdf" hidden>
++                                <input type="file" id="file-input" accept=".pdf" hidden aria-label="Choose PDF file">
+                                 <div class="file-preview" id="file-preview" style="display:none;">
+                                     <span class="file-name" id="file-name"></span>
+-                                    <button type="button" class="btn-remove" id="btn-remove">✕</button>
++                                    <button type="button" class="btn-remove" id="btn-remove" aria-label="Remove selected file">✕</button>
+                                 </div>
+                             </div>
+                             <div class="form-row">
+@@ -135,12 +146,12 @@
+                         <div id="question-area" style="display:none;">
+                             <div class="quiz-header">
+                                 <div class="quiz-meta">
+-                                    <div class="mastery-ring" id="mastery-ring">
+-                                        <svg viewBox="0 0 100 100" class="ring-svg">
++                                    <div class="mastery-ring" id="mastery-ring" role="img" aria-label="Current difficulty level: Medium">
++                                        <svg viewBox="0 0 100 100" class="ring-svg" aria-hidden="true">
+                                             <circle cx="50" cy="50" r="42" class="ring-bg"/>
+                                             <circle cx="50" cy="50" r="42" class="ring-fill" id="ring-fill"/>
+                                         </svg>
+-                                        <div class="ring-label" id="ring-label">Medium</div>
++                                        <div class="ring-label" id="ring-label" aria-hidden="true">Medium</div>
+                                     </div>
+                                     <div class="quiz-stats">
+                                         <div class="stat" id="stat-correct">
+@@ -168,25 +179,30 @@
+                             <div class="question-card" id="question-card">
+                                 <div class="q-type-badge" id="q-type-badge">MCQ</div>
+                                 <div class="q-difficulty" id="q-difficulty">
+-                                    <span class="diff-dot"></span>
++                                    <span class="diff-dot" aria-hidden="true"></span>
+                                     <span class="diff-text">medium</span>
+                                 </div>
+-                                <h2 class="q-text" id="q-text"></h2>
++                                <h2 class="q-text" id="q-text" tabindex="-1" aria-live="polite"></h2>
+ 
+-                                <div class="options-grid" id="options-grid"></div>
++                                <div class="options-grid" id="options-grid" role="group" aria-label="Answer options"></div>
+ 
+                                 <!-- Fill-in-the-blank input -->
+                                 <div class="fill-blank-input" id="fill-input-area" style="display:none;">
++                                    <label for="fill-answer" class="visually-hidden">Your answer</label>
+                                     <input type="text" id="fill-answer" placeholder="Type your answer...">
+                                 </div>
+ 
+-                                <!-- Hint section -->
++                                <!-- Hint & Read Aloud -->
+                                 <div class="hint-section">
+-                                    <button class="btn-hint" id="btn-hint">
+-                                        <span class="hint-icon">💡</span>
++                                    <button class="btn-hint" id="btn-read-aloud" type="button" aria-label="Read question and options aloud">
++                                        <span class="hint-icon" aria-hidden="true">🔊</span>
++                                        Read Aloud
++                                    </button>
++                                    <button class="btn-hint" id="btn-hint" type="button">
++                                        <span class="hint-icon" aria-hidden="true">💡</span>
+                                         Need a hint?
+                                     </button>
+-                                    <div class="hint-content" id="hint-content" style="display:none;">
++                                    <div class="hint-content" id="hint-content" style="display:none;" aria-live="polite">
+                                         <p id="hint-text"></p>
+                                     </div>
+                                 </div>
+@@ -197,9 +213,9 @@
+                             </div>
+ 
+                             <!-- Feedback overlay -->
+-                            <div class="feedback-overlay" id="feedback-overlay" style="display:none;">
++                            <div class="feedback-overlay" id="feedback-overlay" style="display:none;" role="alertdialog" aria-live="assertive" aria-labelledby="feedback-title" aria-modal="true">
+                                 <div class="feedback-card" id="feedback-card">
+-                                    <div class="feedback-icon" id="feedback-icon"></div>
++                                    <div class="feedback-icon" id="feedback-icon" aria-hidden="true"></div>
+                                     <h3 class="feedback-title" id="feedback-title"></h3>
+                                     <p class="feedback-answer" id="feedback-answer"></p>
+                                     <p class="feedback-explanation" id="feedback-explanation"></p>
+@@ -271,8 +287,11 @@
+         </main>
+     </div>
+ 
+-    <!-- Confetti canvas (Applies over everything) -->
+-    <canvas id="confetti-canvas"></canvas>
++    <!-- Confetti canvas (Applies over everything, purely decorative) -->
++    <canvas id="confetti-canvas" aria-hidden="true"></canvas>
++
++    <!-- Toast notifications (non-blocking, replaces alert()) -->
++    <div id="toast-container" aria-hidden="false"></div>
+ 
+     <script src="app.js"></script>
+ </body>
+diff --git a/frontend/styles.css b/frontend/styles.css
+index d908c26..b15cfa1 100644
+--- a/frontend/styles.css
++++ b/frontend/styles.css
+@@ -39,6 +39,55 @@
+ 
+ html { font-size: 16px; scroll-behavior: smooth; }
+ 
++/* ── Accessibility utilities ───────────────────────────────────────────── */
++.visually-hidden {
++    position: absolute;
++    width: 1px; height: 1px;
++    padding: 0; margin: -1px;
++    overflow: hidden;
++    clip: rect(0, 0, 0, 0);
++    white-space: nowrap;
++    border: 0;
++}
++
++.skip-link {
++    position: absolute;
++    top: -60px;
++    left: 8px;
++    z-index: 1000;
++    background: var(--accent-1);
++    color: #1E293B;
++    padding: 10px 18px;
++    border-radius: var(--radius-sm);
++    font-weight: 700;
++    text-decoration: none;
++    transition: top 0.2s ease;
++}
++
++.skip-link:focus {
++    top: 8px;
++}
++
++/* Visible keyboard focus ring on every interactive element */
++a:focus-visible,
++button:focus-visible,
++input:focus-visible,
++[tabindex]:focus-visible {
++    outline: 3px solid var(--accent-1);
++    outline-offset: 2px;
++    border-radius: var(--radius-sm);
++}
++
++/* Respect the user's OS-level motion preference */
++@media (prefers-reduced-motion: reduce) {
++    *, *::before, *::after {
++        animation-duration: 0.001ms !important;
++        animation-iteration-count: 1 !important;
++        transition-duration: 0.001ms !important;
++        scroll-behavior: auto !important;
++    }
++}
++
+ body {
+     font-family: var(--font);
+     background: var(--bg-dark);
+@@ -833,6 +882,100 @@ h1, h2, h3, h4, h5, h6 {
+ .hint-section {
+     margin-bottom: 24px;
+     text-align: center;
++    display: flex;
++    flex-wrap: wrap;
++    justify-content: center;
++    gap: 12px;
++}
++
++.hint-section .hint-content {
++    flex-basis: 100%;
++}
++
++.btn-hint.speaking {
++    background: rgba(16, 185, 129, 0.15);
++    border-color: rgba(16, 185, 129, 0.4);
++    color: var(--success);
++}
++
++/* ── Toast Notifications (replaces blocking alert()) ─────────────────────── */
++#toast-container {
++    position: fixed;
++    bottom: 24px;
++    right: 24px;
++    z-index: 2000;
++    display: flex;
++    flex-direction: column;
++    gap: 10px;
++    max-width: 360px;
++    pointer-events: none;
++}
++
++.toast {
++    pointer-events: auto;
++    background: var(--bg-card-solid);
++    border: 1px solid var(--glass-border);
++    border-left: 4px solid var(--accent-1);
++    color: var(--text-primary);
++    padding: 14px 18px;
++    border-radius: var(--radius-md);
++    box-shadow: var(--glass-shadow);
++    font-size: 0.9rem;
++    display: flex;
++    align-items: flex-start;
++    gap: 10px;
++    animation: toast-in 0.25s ease;
++}
++
++.toast.error { border-left-color: var(--error); }
++.toast.success { border-left-color: var(--success); }
++
++.toast-close {
++    background: none;
++    border: none;
++    color: var(--text-muted);
++    cursor: pointer;
++    font-size: 1rem;
++    line-height: 1;
++    margin-left: auto;
++}
++
++@keyframes toast-in {
++    from { transform: translateY(12px); opacity: 0; }
++    to { transform: translateY(0); opacity: 1; }
++}
++
++/* ── Level-up / level-down banner ─────────────────────────────────────── */
++.level-banner {
++    position: fixed;
++    top: 24px;
++    left: 50%;
++    transform: translateX(-50%);
++    z-index: 2000;
++    padding: 14px 28px;
++    border-radius: 100px;
++    font-weight: 700;
++    font-size: 1rem;
++    display: flex;
++    align-items: center;
++    gap: 10px;
++    box-shadow: var(--glass-shadow);
++    animation: banner-in 0.35s ease;
++}
++
++.level-banner.up {
++    background: rgba(16, 185, 129, 0.95);
++    color: #04231a;
++}
++
++.level-banner.down {
++    background: rgba(245, 158, 11, 0.95);
++    color: #2b1a02;
++}
++
++@keyframes banner-in {
++    from { transform: translate(-50%, -20px); opacity: 0; }
++    to { transform: translate(-50%, 0); opacity: 1; }
+ }
+ 
+ .btn-hint {
