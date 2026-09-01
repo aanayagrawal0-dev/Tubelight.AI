@@ -7,13 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Source, Chunk, Question
-<<<<<<< HEAD
 from app.schemas import QuestionOut, SourceOut, QuickGenerateRequest
 from app.services.llm_service import generate_questions_for_chunk, generate_questions_from_topic
-=======
-from app.schemas import QuestionOut
-from app.services.llm_service import generate_questions_for_chunk
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Generation"])
@@ -120,7 +115,6 @@ async def generate_questions(source_id: int, db: Session = Depends(get_db)):
     return all_questions
 
 
-<<<<<<< HEAD
 @router.post("/quick-generate", response_model=SourceOut, status_code=201)
 async def quick_generate(data: QuickGenerateRequest, db: Session = Depends(get_db)):
     """
@@ -197,8 +191,6 @@ async def quick_generate(data: QuickGenerateRequest, db: Session = Depends(get_d
     )
 
 
-=======
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 @router.get("/questions", response_model=list[QuestionOut])
 def list_all_questions(
     source_id: int | None = None,

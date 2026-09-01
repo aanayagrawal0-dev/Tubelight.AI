@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Student, Question, Answer
-<<<<<<< HEAD
 from app.schemas import (
     AnswerSubmit, AnswerResult, QuizResponse, QuizQuestionOut,
     TutorExplainRequest, TutorExplainResponse,
@@ -35,13 +34,6 @@ def _level_direction(previous_level: str, new_level: str) -> str | None:
     if ladder.index(new_level) < ladder.index(previous_level):
         return "down"
     return None
-=======
-from app.schemas import AnswerSubmit, AnswerResult, QuizResponse, QuizQuestionOut
-from app.services.adaptive import select_questions_adaptive, update_mastery_after_answer
-
-logger = logging.getLogger(__name__)
-router = APIRouter(tags=["Quiz"])
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
 
 @router.get("/quiz", response_model=QuizResponse)
@@ -128,11 +120,7 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
         is_correct = existing.is_correct
 
         # Update mastery
-<<<<<<< HEAD
         mastery, previous_level = update_mastery_after_answer(
-=======
-        mastery = update_mastery_after_answer(
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
             db=db,
             student_id=data.student_id,
             question=question,
@@ -140,15 +128,11 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
             hint_used=data.hint_used,
         )
         db.commit()
-<<<<<<< HEAD
         direction = _level_direction(previous_level, mastery.current_level)
-=======
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
         if is_correct:
             if data.hint_used:
                 streak_info = "Correct, but hint was used — streak not advanced."
-<<<<<<< HEAD
             elif direction == "up":
                 streak_info = f"Correct! Leveled up to {mastery.current_level.upper()}."
             else:
@@ -164,26 +148,14 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
                 streak_info = f"Incorrect. Dropped to {mastery.current_level.upper()}."
             else:
                 streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{settings.streak_to_downgrade} before level down."
-=======
-            else:
-                streak_info = f"Correct! Streak: {mastery.correct_streak}/{3} to level up."
-        else:
-            if data.hint_used:
-                streak_info = "Incorrect with hint — difficulty adjusted down."
-            else:
-                streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{2} before level down."
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
         return AnswerResult(
             is_correct=is_correct,
             correct_answer=question.answer,
             explanation=question.explanation,
             new_mastery_level=mastery.current_level,
-<<<<<<< HEAD
             previous_mastery_level=previous_level,
             level_direction=direction,
-=======
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
             streak_info=streak_info,
         )
 
@@ -204,11 +176,7 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
     db.add(answer)
 
     # 2. Update mastery (same transaction)
-<<<<<<< HEAD
     mastery, previous_level = update_mastery_after_answer(
-=======
-    mastery = update_mastery_after_answer(
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
         db=db,
         student_id=data.student_id,
         question=question,
@@ -220,16 +188,12 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
     db.commit()
     # ── ATOMIC TRANSACTION END ──────────────────────────────────────────
 
-<<<<<<< HEAD
     direction = _level_direction(previous_level, mastery.current_level)
 
-=======
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
     # Build streak info message
     if is_correct:
         if data.hint_used:
             streak_info = "Correct, but hint was used — streak not advanced."
-<<<<<<< HEAD
         elif direction == "up":
             streak_info = f"Correct! Leveled up to {mastery.current_level.upper()}."
         else:
@@ -241,22 +205,12 @@ def submit_answer(data: AnswerSubmit, db: Session = Depends(get_db)):
             streak_info = f"Incorrect. Dropped to {mastery.current_level.upper()}."
         else:
             streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{settings.streak_to_downgrade} before level down."
-=======
-        else:
-            streak_info = f"Correct! Streak: {mastery.correct_streak}/{3} to level up."
-    else:
-        if data.hint_used:
-            streak_info = "Incorrect with hint — difficulty adjusted down."
-        else:
-            streak_info = f"Incorrect. Streak: {mastery.incorrect_streak}/{2} before level down."
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
 
     return AnswerResult(
         is_correct=is_correct,
         correct_answer=question.answer,
         explanation=question.explanation,
         new_mastery_level=mastery.current_level,
-<<<<<<< HEAD
         previous_mastery_level=previous_level,
         level_direction=direction,
         streak_info=streak_info,
@@ -287,7 +241,3 @@ async def tutor_explain(data: TutorExplainRequest, db: Session = Depends(get_db)
         stored_explanation=question.explanation,
     )
     return TutorExplainResponse(explanation=explanation)
-=======
-        streak_info=streak_info,
-    )
->>>>>>> 73a4fb30d3e769c494da773a8a8699e0d4f74093
